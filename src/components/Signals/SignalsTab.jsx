@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react';
 import { perfCheckpoint } from '../../utils/signalPerfHistory.js';
 import { useIsMobile } from '../../hooks/useIsMobile.js';
 import { resetTrackingData } from '../../utils/resetStorage.js';
+import { shareExport } from '../../utils/dataExport.js';
 
 function StatCard({ label, value, color = 'var(--t1)', sub, subColor }) {
   return (
@@ -288,7 +289,14 @@ export default function SignalsTab({ tracker, onAnalyze }) {
             </button>
           ))}
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {/* v31.61: paper + karneler + sinyal gecmisi tek dosyada (dataExport.js) */}
+          <button onClick={() => { shareExport().catch(err => alert('Dışa aktarılamadı: ' + (err?.message || err))); }} style={{
+            fontSize: 9, background: 'var(--bg3)', border: '1px solid var(--blue)',
+            color: 'var(--blue)', padding: '3px 10px', borderRadius: 4, cursor: 'pointer', fontFamily: 'inherit',
+          }}>
+            Tüm kayıtları paylaş
+          </button>
           <button onClick={exportCSV} style={{
             fontSize: 9, background: 'var(--bg3)', border: '1px solid var(--border)',
             color: 'var(--t2)', padding: '3px 10px', borderRadius: 4, cursor: 'pointer', fontFamily: 'inherit',

@@ -196,7 +196,7 @@ gitignore'lu `src/data/realPortfolio.local.json`) kalabilir, uygulama okumaz. K�
 API anahtarları depoya girmez, `proxy/.env` yazdırılmaz.
 
 **Depolama.** localStorage anahtarları `bist_` önekli. Sıfırlamanın neyi silip neyi koruduğu
-`utils/resetStorage.js`'te tek listede; yeni bir takip anahtarı eklersen oraya da ekle.
+`utils/resetStorage.js`'te tek listede; yeni bir takip anahtarı eklersen oraya da ekle. Aynı liste telefondan dışa aktarımın da kaynağı (`utils/dataExport.js`, Sinyal sekmesi › "Tüm kayıtları paylaş": tek JSON, paylaşım menüsü; ayarlar, anahtarlar, izleme listesi ve gerçek portföy girmez) — telefonun kayıtlarını incelemenin tek yolu bu dosya.
 
 **Proxy.** İki kopya birebir aynı tutulur. Yeni bir `source=` adı ancak proxy yeniden yayınlanınca çalışır;
 istemci eski dağıtımı "boş" değil `proxy_outdated` olarak raporlar. `.vercelignore` satırlarını `/` ile
@@ -280,7 +280,7 @@ gününün kapanışı ayrıca bir kez kaydedilir (`scanSchedule.js`, damga yaln
 
 ## Test ve CI
 
-- Vitest, 76 test dosyası; saf yardımcılar test edilir, orkestrasyon (`useAIAdvisor`, büyük paneller) büyük
+- Vitest, 77 test dosyası; saf yardımcılar test edilir, orkestrasyon (`useAIAdvisor`, büyük paneller) büyük
   ölçüde testsiz — mantığı saf bir modüle çıkarıp test etmek tercih edilen yol.
 - `npm run lint` 0 hata zorunlu, uyarı tavanı 90 (v31.55'ten beri **0** — yeni uyarı ölü kod ya da bayat
   kapanış demektir: v31.55'te `recordAdvisorPick` rejim yedeğini ilk açılıştaki değerle yazıyordu).
