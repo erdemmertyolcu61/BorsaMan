@@ -9,12 +9,13 @@
  *
  * v12 additions:
  *   • calcPosition grade multiplier — D blocks, C halves, A is full size.
- *   • setSignalReliabilityHints — low win-rate attenuates conf, high boosts it.
+ *   • (v31.62) kazanma orani geri beslemesi kaldirildi — genSignal artik onu okumuyor.
  *   • genSignal sectorStrength gate — CIKIS sector penalises score.
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { calcPosition, genSignal, setSignalReliabilityHints } from '../signals.js';
+import { calcPosition, genSignal } from '../signals.js';
+import * as SIG from '../signals.js';
 import { calcAll } from '../indicators.js';
 
 // ── Shared price fixtures ──────────────────────────────────────────────────
@@ -90,21 +91,10 @@ describe('calcPosition', () => {
     expect(gradeX.shares).toBe(base.shares);
   });
 
-  it('Kelly uses MEASURED win rate when a trustworthy sample exists', () => {
-    // Strong measured edge → Kelly tag becomes "measured"
-    setSignalReliabilityHints({ buy: { winRate: 0.7, sampleSize: 40 } });
+  it('Kelly yalniz tahmini istatistigi kullanir (olculmus kazanma orani geri beslemesi yok, v31.62)', () => {
     const r = calcPosition(100000, 2, 100, 95, { useKelly: true, confidence: 80, cls: 'buy', rr: 2.5 });
-    expect(r.kellySource).toBe('measured');
-    expect(r.method).toBe('kelly_measured');
-    // reset so we don't leak the hint into other tests
-    setSignalReliabilityHints({ buy: null });
-  });
-
-  it('Kelly falls back to estimated stats when sample is too small', () => {
-    setSignalReliabilityHints({ buy: { winRate: 0.7, sampleSize: 5 } });
-    const r = calcPosition(100000, 2, 100, 95, { useKelly: true, confidence: 80, cls: 'buy' });
-    expect(r.kellySource).toBe('estimated');
-    setSignalReliabilityHints({ buy: null });
+    expect(r.kellySource === null || r.kellySource === 'estimated').toBe(true);
+    expect(SIG.setSignalReliabilityHints).toBeUndefined();
   });
 
   // ── Regime/governor multiplier ────────────────────────────────────────
@@ -168,62 +158,15 @@ describe('genSignal output contract', () => {
   });
 });
 
-// ── setSignalReliabilityHints ─────────────────────────────────────────────
-describe('setSignalReliabilityHints', () => {
-  beforeEach(() => {
-    // Reset hints to neutral so tests don't interfere with each other
-    setSignalReliabilityHints({ buy: null, sell: null });
-  });
-
-  it('does not throw with empty or null hints', () => {
-    expect(() => setSignalReliabilityHints({})).not.toThrow();
-    expect(() => setSignalReliabilityHints(null)).not.toThrow();
-  });
-
-  it('low buy win-rate (<35%) attenuates confidence on a buy signal', () => {
+// ── v31.62: skor yalniz piyasa verisinden — sinyal takibinin gecmisi skoru degistirmez ──
+describe('genSignal deterministik', () => {
+  it('ayni girdi ayni skor ve guven', () => {
     const ind = calcAll(bullishPrices);
-
-    // Baseline confidence with neutral hints
-    setSignalReliabilityHints({});
-    const baseline = genSignal(ind, bullishPrices);
-
-    // Push a 20% win-rate with enough samples to trigger attenuation
-    setSignalReliabilityHints({ buy: { winRate: 0.20, sampleSize: 20 } });
-    const attenuated = genSignal(ind, bullishPrices);
-
-    if (baseline.cls === 'buy') {
-      // conf is a string — compare as numbers
-      expect(Number(attenuated.conf)).toBeLessThanOrEqual(Number(baseline.conf));
-    }
-    // If the baseline is not a buy signal, the hint has no effect — still no throw
-  });
-
-  it('high buy win-rate (>65%, >=20 samples) boosts confidence on a buy signal', () => {
-    const ind = calcAll(bullishPrices);
-
-    setSignalReliabilityHints({});
-    const baseline = genSignal(ind, bullishPrices);
-
-    setSignalReliabilityHints({ buy: { winRate: 0.75, sampleSize: 25 } });
-    const boosted = genSignal(ind, bullishPrices);
-
-    if (baseline.cls === 'buy') {
-      expect(Number(boosted.conf)).toBeGreaterThanOrEqual(Number(baseline.conf));
-    }
-  });
-
-  it('insufficient samples (<15) leaves confidence unchanged', () => {
-    const ind = calcAll(bullishPrices);
-
-    setSignalReliabilityHints({});
-    const baseline = genSignal(ind, bullishPrices);
-
-    // Only 5 samples — below the 15-sample threshold, should have no effect
-    setSignalReliabilityHints({ buy: { winRate: 0.10, sampleSize: 5 } });
-    const unchanged = genSignal(ind, bullishPrices);
-
-    expect(unchanged.conf).toBe(baseline.conf);
-    expect(unchanged.score).toBe(baseline.score);
+    const a = genSignal(ind, bullishPrices);
+    const b = genSignal(ind, bullishPrices);
+    expect(b.score).toBe(a.score);
+    expect(b.conf).toBe(a.conf);
+    expect(Array.isArray(a.firedSignals)).toBe(true);
   });
 });
 

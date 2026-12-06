@@ -4,7 +4,7 @@ import { initEngine, engineReady, engineStats } from '../engineCore.js';
 import { ENGINE_SOURCE_HASH } from '../bistEngineWasm.js';
 import { engineSourceHash } from '../../../scripts/engine-hash.mjs';
 import { calcAll, calcAllJs } from '../../utils/indicators.js';
-import { genSignal, genSignalJs, setSignalReliabilityHints, clearSignalReliabilityHints } from '../../utils/signals.js';
+import { genSignal, genSignalJs } from '../../utils/signals.js';
 import { buildCalibrationModel, setSignalCalibration, clearSignalCalibration } from '../../utils/signalCalibration.js';
 import fixture from './fixtures/realBars.json';
 
@@ -115,7 +115,6 @@ beforeAll(async () => {
 afterAll(() => {
   vi.useRealTimers();
   clearSignalCalibration();
-  clearSignalReliabilityHints();
 });
 
 describe('Rust/WASM engine — bit-for-bit parity with the JS engine', () => {
@@ -153,7 +152,7 @@ describe('Rust/WASM engine — bit-for-bit parity with the JS engine', () => {
     expect(engineStats().fallbacks).toBe(0);
   });
 
-  it('genSignal matches with a learned calibration model and reliability hints', () => {
+  it('genSignal matches with a learned calibration model', () => {
     const regimes = ['TRENDING_UP', 'TRENDING_DOWN', 'CHOPPY', 'QUIET', 'NORMAL'];
     const closed = Array.from({ length: 160 }, (_, i) => ({
       status: 'closed',
@@ -165,17 +164,6 @@ describe('Rust/WASM engine — bit-for-bit parity with the JS engine', () => {
       planReturn: ((i * 53) % 17) - 7.5,
     }));
     setSignalCalibration(buildCalibrationModel(closed));
-    setSignalReliabilityHints({
-      buy: { winRate: 0.31, sampleSize: 22 },
-      sell: { winRate: 0.7, sampleSize: 25 },
-      hold: { winRate: 0.66, sampleSize: 30 },
-      bySignalType: {
-        MACD_HIST_POS: { winRate: 0.71, sampleSize: 40 },
-        OBV_ACC: { winRate: 0.28, sampleSize: 12 },
-        ABOVE_MA20: { winRate: 0.55, sampleSize: 9 },
-        SUPERTREND_UP: { winRate: 0.62, sampleSize: 33 },
-      },
-    });
     try {
       for (const s of [...REAL, ...SYNTH.filter((_, i) => i % 4 === 0)]) {
         for (const o of [undefined, OPTS[7], OPTS[8], OPTS[16]]) {
@@ -184,7 +172,6 @@ describe('Rust/WASM engine — bit-for-bit parity with the JS engine', () => {
       }
     } finally {
       clearSignalCalibration();
-      clearSignalReliabilityHints();
     }
   });
 

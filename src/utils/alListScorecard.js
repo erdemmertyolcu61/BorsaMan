@@ -162,10 +162,15 @@ export function settleAlPick(pick, bars, basisDay, dayKeyFn, rule = AL_RULE) {
   if (!sim) return null;
   const done = sim.exitReason === 'stop' || sim.barsHeld >= rule.maxSessions;
   const lastBar = after[Math.min(after.length, sim.barsHeld) - 1];
+  const lastLeg = sim.legs[sim.legs.length - 1];
   return {
     status: done ? 'closed' : 'open',
     entryDay, entry: r2(open), stop: r2(stop), stopFallback: !stopValid, approxEntry: approx,
     exitReason: done ? sim.exitReason : null,
+    // v31.62: kullanici "giris cikis fiyatlarini yaz" — cikis fiyati, acik islemde su anki stop ve zirve
+    exitPrice: done && lastLeg ? lastLeg.at : null,
+    stopNow: done ? null : sim.stopNow,
+    peak: sim.peak,
     lastDay: lastBar ? dayKeyFn(lastBar.date) : entryDay,
     sessions: sim.barsHeld,
     grossPct: r2(sim.planReturn), netPct: r2(sim.planReturn - rule.costPct),

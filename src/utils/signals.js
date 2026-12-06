@@ -5,35 +5,19 @@ import { applyCalibrationToScore } from './signalCalibration.js';
 import { engineSignalBegin, engineSignalFinish } from '../engine/engineCore.js';
 
 // ══════════════════════════════════════════════════════════════════
-// RELIABILITY FEEDBACK MODULE
-// useSignalTracker pushes live win-rate stats here after each batch
-// price-check cycle. genSignal reads them to self-attenuate when
-// the system is consistently losing on a signal class.
+// v31.62: KAZANMA ORANI GERI BESLEMESI KALDIRILDI.
+// Eskiden useSignalTracker kendi "kazanma oranini" (fiyat +%5'e / hedefe degdi mi) buraya
+// yaziyor, genSignal da onunla guveni %20 kisiyor ve sinyal tipine gore skora −4…+4 ekliyordu.
+// O tanim urunun kuralini (yalniz trailing stop) olcmuyor ve taban orani %50'nin cok altinda
+// (telefonda 06.12.2026: %15,7) — yani piyasadan bagimsiz SUREKLI bir eksi puandi. Olculdu
+// (586 hisse): skor 55–58 bandi +0,78, 58 ustu +0,95; YATAY 70–73 +0,28, 73 ustu −0,20 —
+// cezanin esigin altina ittigi adaylar ustekilerden kotu degil. Olcumler (feature-edge-study vb.)
+// hep bu geri besleme olmadan yapildi; canli skor artik olculen skorla ayni.
 // ══════════════════════════════════════════════════════════════════
 function safeDivide(num, den, fallback = 0) {
   if (!den || !Number.isFinite(den)) return fallback;
   const r = num / den;
   return Number.isFinite(r) ? r : fallback;
-}
-
-const _reliabilityHints = {};
-
-/**
- * Called by useSignalTracker after each batch price-check cycle.
- * hints: { buy?: { winRate: number, sampleSize: number },
- *           sell?: { winRate: number, sampleSize: number } }
- */
-export function setSignalReliabilityHints(hints) {
-  if (hints && typeof hints === 'object') Object.assign(_reliabilityHints, hints);
-}
-
-/**
- * Drop every learned hint (v31.24).
- * Object.assign above MERGES, so a reset that only cleared localStorage left the
- * old per-signal-type win rates biasing live scores until the page reloaded.
- */
-export function clearSignalReliabilityHints() {
-  for (const k of Object.keys(_reliabilityHints)) delete _reliabilityHints[k];
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -1614,71 +1598,9 @@ function finalizeSignal(baseSig, ind, prices) {
     baseSig.edge = 50;
   }
 
-  // ── RELIABILITY FEEDBACK (cls-level) ──
-  // useSignalTracker, her 10 dakikalik fiyat kontrol dongusunden sonra
-  // kazanma oranini buraya push eder. Sistem surekli kaybediyorsa guveni duser;
-  // surekli kazaniyorsa guveni hafifce artar. Min 15 ornek sart.
-  {
-    const hint = _reliabilityHints[baseSig.cls];
-    if (hint && hint.sampleSize >= 15) {
-      const currentConf = parseFloat(baseSig.conf) || 50;
-      if (hint.winRate < 0.35) {
-        baseSig.conf = String(Math.max(10, Math.round(currentConf * 0.80)));
-        baseSig.reasons.push({
-          t: `GUVENILIRLIK UYARISI: Son ${hint.sampleSize} ${baseSig.cls.toUpperCase()} sinyalinde win rate %${(hint.winRate * 100).toFixed(0)} — guven %20 azaltildi`,
-          c: 'neutral',
-        });
-      } else if (hint.winRate > 0.65 && hint.sampleSize >= 20) {
-        baseSig.conf = String(Math.min(95, Math.round(currentConf * 1.10)));
-        baseSig.reasons.push({
-          t: `GUVENILIRLIK BONUS: ${hint.sampleSize} ornekle %${(hint.winRate * 100).toFixed(0)} win rate — guven %10 arttirildi`,
-          c: 'bullish',
-        });
-      }
-    }
-  }
-
-  // ── SIGNAL ATTRIBUTION FEEDBACK (per-signal-type) ──
-  // Her fired sinyal tipi icin gecmis win-rate'i hesapla.
-  // Yeterli ornegi olan (>=8) ve cok basarili/basarisiz tipleri
-  // score100'e kucuk bir delta olarak yansit (±2 max).
-  {
-    const stHints = _reliabilityHints.bySignalType;
-    if (stHints) {
-      try {
-        const firedNow = extractFiredSignals(ind, prices);
-        let totalDelta = 0, counted = 0, maxSamples = 0;
-        for (const sigType of firedNow) {
-          const sh = stHints[sigType];
-          if (!sh || sh.sampleSize < 8) continue;
-          // winRate 0-1 arasi; 0.5 etrafinda merkezle, [-1,+1] araligina scale et
-          const delta = (sh.winRate - 0.5) * 2; // -1..+1
-          totalDelta += delta;
-          counted++;
-          if (sh.sampleSize > maxSamples) maxSamples = sh.sampleSize;
-        }
-        if (counted > 0) {
-          const avgDelta = totalDelta / counted;
-          // Evidence-scaled cap: ±2 at 8 samples growing to ±4 at 40+ —
-          // a signal type with a long measured track record earns more voice.
-          const cap = 2 + 2 * Math.min(1, Math.max(0, (maxSamples - 8) / 32));
-          const scoreBump = Math.max(-cap, Math.min(cap, avgDelta * cap));
-          if (Math.abs(scoreBump) >= 0.3) {
-            baseSig.score = Math.max(0, Math.min(100, baseSig.score + scoreBump));
-            baseSig.attributionDelta = Math.round(scoreBump * 10) / 10;
-            baseSig.reasons.push({
-              t: `SINYAL ATRIBU: ${counted} tip gecmisi (${scoreBump > 0 ? '+' : ''}${scoreBump.toFixed(1)} skor)`,
-              c: scoreBump > 0 ? 'bullish' : 'neutral',
-            });
-          }
-        }
-        baseSig.firedSignals = firedNow;
-      } catch {}
-    } else {
-      // bySignalType henuz yok — sadece firedSignals'i ekle, skoru degistirme
-      try { baseSig.firedSignals = extractFiredSignals(ind, prices); } catch {}
-    }
-  }
+  // Ateslenen sinyal tipleri kayda yazilir (sinyal takibinde atribusyon tablosu icin) —
+  // skora geri DONMEZ (v31.62, yukaridaki not).
+  try { baseSig.firedSignals = extractFiredSignals(ind, prices); } catch { /* yalniz bilgi */ }
 
   return baseSig;
 }
@@ -1771,15 +1693,13 @@ export function calcPosition(accountSize, riskPct = 2, entry, stop, options = {}
   let kellySource = null;
   if (useKelly && confidence >= 70) {
     const staticStats = estimateSignalPerformance(signalType);
-    const cls = options.cls || 'buy';
-    const hint = _reliabilityHints[cls];
-    const useMeasured = hint && hint.sampleSize >= 20 && hint.winRate > 0;
-    const winRate = useMeasured ? hint.winRate : staticStats.winRate;
+    // v31.62: sinyal takibinin "kazanma orani" artik buraya gelmiyor (yanlis tanim, bkz. dosya basi).
+    const winRate = staticStats.winRate;
     // Use the signal's own R/R as the payoff when provided; else the static avg.
     const avgRR = (options.rr && options.rr > 0) ? options.rr : staticStats.avgRR;
     const kellyFrac = calcKellyFraction(winRate, avgRR, 0.25);
     if (kellyFrac > 0) {
-      kellySource = useMeasured ? 'measured' : 'estimated';
+      kellySource = 'estimated';
       const kellyShares = Math.floor(accountSize * kellyFrac / riskPerShare);
       if (kellyShares > shares) {
         shares = kellyShares;

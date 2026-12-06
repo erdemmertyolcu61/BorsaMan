@@ -20,7 +20,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { fetchBigParaBatchPrices } from '../utils/fetchEngine.js';
+import { fetchBigParaBatchPrices, isBistOpenNow } from '../utils/fetchEngine.js';
 
 // ── Konfigurasyon (Phase 9'da backtest sonuclari ile auto-tune edilecek) ──
 const STORAGE_KEY     = 'bist_paper_trading_v1';
@@ -320,10 +320,17 @@ export function usePaperTrading() {
       const { autoTrade } = stateRef.current;
       if (!autoTrade) return;
 
+      // v31.62: seans disinda (aksam taramasi, acilis oncesi) son kapanistan ALINAMAZ — eskiden
+      // 08:45'te onceki kapanis fiyatindan "aliniyordu" (gercekte olmayan dolum). Seans icindeki
+      // taramada canli fiyattan girer.
+      if (!isBistOpenNow()) return;
+
       const existingSyms = new Set(stateRef.current.positions.map(p => p.symbol));
 
-      // Advisor'in gosterdigi sirayi koru — ilk 5 buy pick'i sirayla al
-      const eligible = picks.filter(p => p && p.cls === 'buy' && p.symbol && !existingSyms.has(p.symbol));
+      // Advisor'in gosterdigi sirayi koru — ilk 5 buy pick'i sirayla al.
+      // v31.62: izle-only (DUSUS rejimi / tamamlayici aday) ve KAP islem tedbirli hisse ALINMAZ —
+      // eskiden yalniz cls bakiliyordu, dusus rejimindeki izle listesi de aliniyordu.
+      const eligible = picks.filter(p => p && p.cls === 'buy' && p.symbol && !p._watchOnly && !p.kapRisk && !existingSyms.has(p.symbol));
       const topFive = eligible.slice(0, 5);
       console.log(`[PaperTrading] Auto-trading TOP 5 (advisor order):`,
         topFive.map(p => ({ sym: p.symbol, conf: p.confidence })));

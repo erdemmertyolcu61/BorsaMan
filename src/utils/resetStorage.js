@@ -16,7 +16,6 @@
 // deliberately PRESERVED.
 
 import { clearSignalCalibration } from './signalCalibration.js';
-import { clearSignalReliabilityHints } from './signals.js';
 
 /**
  * Bump to trigger a fresh automatic reset on every device.
@@ -125,7 +124,6 @@ export async function resetTrackingData(opts = {}) {
   let memoryCleared = false;
   try {
     clearSignalCalibration();
-    clearSignalReliabilityHints();
     memoryCleared = true;
   } catch { /* non-fatal */ }
 

@@ -22,11 +22,25 @@ function outcomeText(p) {
   const res = p.result;
   if (p.watchOnly) return { text: 'izle listesinde — alınmadı', color: 'var(--t3)' };
   if (!res) return { text: 'bekliyor', color: 'var(--t3)' };
-  if (res.status === 'skipped') return { text: 'açılış stop\'un altında — alınmadı', color: 'var(--t3)' };
+  if (res.status === 'skipped') return { text: `açılış ${price(res.entry)} stop'un (${price(res.stop)}) altında — alınmadı`, color: 'var(--t3)' };
   const approx = res.approxEntry ? ' · açılış yaklaşık' : '';
-  if (res.status === 'open') return { text: `sürüyor ${signed(res.netPct)} · ${res.sessions}. seans${approx}`, color: tone(res.netPct) };
+  if (res.status === 'open') {
+    return { text: `giriş ${price(res.entry)} · şu an stop ${price(res.stopNow)} · ${res.sessions}. seans ${signed(res.netPct)}${approx}`, color: tone(res.netPct) };
+  }
   const why = res.exitReason === 'stop' ? 'stop' : `${R.maxSessions} seans doldu`;
-  return { text: `${signed(res.netPct)} · ${res.sessions} seans · ${why}${approx}`, color: tone(res.netPct) };
+  return { text: `giriş ${price(res.entry)} → çıkış ${price(res.exitPrice)} (${dayTxt(res.lastDay)}, ${why}) · ${signed(res.netPct)}${approx}`, color: tone(res.netPct) };
+}
+
+/** v31.62: kullanıcı "giriş çıkış fiyatlarını yaz" — kuralın seviyeleri. Giriş açılışta olduğu için
+ *  açılış gelene kadar seviyeler dünkü kapanışa göre YAKLAŞIK (≈), açılıştan sonra kesin. */
+function levelsOf(p) {
+  const r = p.result;
+  const entered = r && (r.status === 'open' || r.status === 'closed');
+  const base = entered ? r.entry : p.ref;
+  if (!isNum(base)) return null;
+  const be = base * (1 + R.breakevenPct / 100);
+  const lock = base * (1 + R.trailActivePct / 100);
+  return { entered, base, be, lock };
 }
 
 export default function AlListPanel({ card, onAnalyze }) {
@@ -59,22 +73,48 @@ export default function AlListPanel({ card, onAnalyze }) {
         <div style={{ marginTop: 10, display: 'grid', gap: 6 }}>
           {top.map((p) => {
             const stopPct = isNum(p.stop) && isNum(p.ref) && p.ref > 0 ? (p.stop / p.ref - 1) * 100 : null;
+            const lv = levelsOf(p);
+            const r = p.result;
+            const ax = lv && !lv.entered ? '≈ ' : '';
             return (
               <div key={p.symbol} style={{
-                display: 'flex', alignItems: 'center', gap: 10, padding: '9px 10px', minWidth: 0,
+                padding: '9px 10px', minWidth: 0,
                 background: 'var(--bg3)', border: '1px solid var(--border)', borderRadius: 8,
               }}>
-                <span style={{ width: 20, height: 20, borderRadius: 10, background: 'var(--bg4)', color: 'var(--t2)', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{p.rank}</span>
-                <button type="button" onClick={() => onAnalyze && onAnalyze(p.symbol)}
-                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 15, fontWeight: 700, color: 'var(--t1)', flexShrink: 0 }}>
-                  {p.symbol}
-                </button>
-                <span style={{ fontSize: 12.5, color: 'var(--t2)', minWidth: 0, fontVariantNumeric: 'tabular-nums' }}>
-                  stop <b style={{ color: 'var(--t1)' }}>{price(p.stop)}</b>
-                  {isNum(stopPct) && <span style={{ color: 'var(--t3)' }}> ({signed(stopPct)})</span>}
-                </span>
-                {p.watchOnly && (
-                  <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--yellow)', whiteSpace: 'nowrap' }}>izle, alım değil</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <span style={{ width: 20, height: 20, borderRadius: 10, background: 'var(--bg4)', color: 'var(--t2)', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{p.rank}</span>
+                  <button type="button" onClick={() => onAnalyze && onAnalyze(p.symbol)}
+                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 15, fontWeight: 700, color: 'var(--t1)', flexShrink: 0 }}>
+                    {p.symbol}
+                  </button>
+                  <span style={{ fontSize: 12.5, color: 'var(--t2)', minWidth: 0, fontVariantNumeric: 'tabular-nums' }}>
+                    zarar-kes <b style={{ color: 'var(--t1)' }}>{price(p.stop)}</b>
+                    {isNum(stopPct) && <span style={{ color: 'var(--t3)' }}> ({signed(stopPct)})</span>}
+                  </span>
+                  {p.watchOnly && (
+                    <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--yellow)', whiteSpace: 'nowrap' }}>izle, alım değil</span>
+                  )}
+                </div>
+                {lv && !p.watchOnly && (
+                  <div style={{ marginTop: 6, fontSize: 12, color: 'var(--t2)', lineHeight: 1.6, fontVariantNumeric: 'tabular-nums' }}>
+                    <div>
+                      Giriş: {lv.entered
+                        ? <><b style={{ color: 'var(--t1)' }}>{price(r.entry)}</b> ({dayTxt(r.entryDay)} açılışı)</>
+                        : <>açılışta · dünkü kapanış <b style={{ color: 'var(--t1)' }}>{price(p.ref)}</b></>}
+                    </div>
+                    <div>
+                      {ax}{price(lv.be)} (+%{R.breakevenPct}) → stop girişe · {ax}{price(lv.lock)} (+%{R.trailActivePct}) → stop kazancın yarısına
+                    </div>
+                    {r?.status === 'open' && (
+                      <div>Şu an stop <b style={{ color: 'var(--t1)' }}>{price(r.stopNow)}</b> · en yüksek {price(r.peak)} · {r.sessions}. seans <span style={{ color: tone(r.netPct) }}>{signed(r.netPct)}</span></div>
+                    )}
+                    {r?.status === 'closed' && (
+                      <div>Çıkış <b style={{ color: 'var(--t1)' }}>{price(r.exitPrice)}</b> ({dayTxt(r.lastDay)}, {r.exitReason === 'stop' ? 'stop' : `${R.maxSessions} seans doldu`}) · <span style={{ color: tone(r.netPct) }}>{signed(r.netPct)}</span></div>
+                    )}
+                    {r?.status === 'skipped' && (
+                      <div style={{ color: 'var(--t3)' }}>Açılış {price(r.entry)} stop'un altındaydı — alınmadı.</div>
+                    )}
+                  </div>
                 )}
               </div>
             );
@@ -86,9 +126,9 @@ export default function AlListPanel({ card, onAnalyze }) {
           )}
           {allWatch && (
             <div style={{ fontSize: 12, color: 'var(--yellow)', lineHeight: 1.5 }}>
-              {latest.regime === 'BEAR'
-                ? 'Piyasa düşüş rejiminde: liste yalnız izlemek için, alım önerilmez (paper da açmaz).'
-                : 'Bugün gerçek AL yok: liste yalnız izlemek için tamamlandı, alım önerilmez.'}
+              {/* v31.62: kayittaki `regime` genislik rejimi (regimeEngine) — AL kapisinin rejimi degil;
+                  burada yalniz izle-only isaretine bakilir. */}
+              Liste yalnız izlemek için: rejim kapısı bugün alım önermiyor (paper da açmaz).
             </div>
           )}
           {someWatch && (

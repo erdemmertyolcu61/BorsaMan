@@ -1,7 +1,6 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { fetchQuotesBatch } from '../utils/fetchEngine.js';
 import { buildCalibrationModel, setSignalCalibration } from '../utils/signalCalibration.js';
-import { setSignalReliabilityHints } from '../utils/signals.js';
 import {
   appendDailyPerf, backfillDailyPerf, mergeDailyPerf, normalizeDailyPerf,
   istanbulDayKey, lastSettledTradingDay, selectBackfillTargets,
@@ -85,30 +84,10 @@ function calcStats(signals) {
   const avgD5 = avg(withD5, 'd5');
   const avgD7 = avg(withD7, 'd7');
 
-  const sampleWeight = Math.min(1, total / 30);
-  const expectancy = Math.max(-10, Math.min(10, avgD5));
-  // v31.22: the original formula is preserved BYTE-FOR-BYTE as the base, then a
-  // bounded path term is added on top. Path quality distinguishes "walked
-  // steadily to +3%" from "sank to -12% then closed +3%" — same endpoint, very
-  // different trade. Cap is +/-6 (smaller than the smallest existing term) and
-  // it scales with sample count, so with no path data this is an exact no-op.
-  const reliabilityBase = Math.max(0, Math.min(100, Math.round(
-    (winRate * 0.5) +
-    (sampleWeight * 20) +
-    ((expectancy + 10) / 20) * 30
-  )));
+  // v31.62: eski bilesik "guvenilirlik" (kazanma orani × 0,5 + orneklem + 5G) kaldirildi —
+  // urunun kuralini olcmuyordu. Ekrandaki guvenilirlik utils/planReliability.js (kuralin sonucu).
+  // Yol kalitesi istatistigi bilgi olarak kalir.
   const pathStats = aggregatePathQuality(signals);
-  const pathConf = Math.min(1, pathStats.n / 20);              // full weight at 20 series
-  const pathAdj = Math.round(
-    Math.max(-1, Math.min(1, pathStats.avgPathScore || 0)) * 6 * pathConf
-  );
-  const reliability = Math.max(0, Math.min(100, reliabilityBase + pathAdj));
-  // v31.26: 0 kapali sinyalde formul SABIT 15 uretiyor (winRate 0 + orneklem 0 +
-  // ((0+10)/20)*30). Kullanici bunu "guvenilirlik 15" diye okuyordu — oysa bu bir
-  // skor degil, "hic veri yok" tabani. Tuketiciler bu bayrakla sayi yerine
-  // "yetersiz veri" gosterebilsin.
-  const RELIABILITY_MIN_SAMPLE = 8;
-  const reliabilityReady = total >= RELIABILITY_MIN_SAMPLE;
 
   const allReturns = closed.map(s => realizedReturn(s)).filter(v => v != null && v !== 0);
   const avgReturn = allReturns.length ? allReturns.reduce((a, v) => a + v, 0) / allReturns.length : 0;
@@ -208,11 +187,6 @@ function calcStats(signals) {
     maxReturn,
     minReturn,
     profitFactor,
-    reliability,
-    reliabilityBase,
-    reliabilityReady,
-    reliabilityMinSample: RELIABILITY_MIN_SAMPLE,
-    pathAdj,
     pathStats,
     winStreak,
     loseStreak,
@@ -254,25 +228,7 @@ export function useSignalTracker() {
       setSignalCalibration(model);
     } catch {}
 
-    try {
-      // 2. Sinyal atribuyon hint'leri (per-signal-type win-rate)
-      const stats = calcStats(signals);
-
-      // cls-level hint (mevcut buy/sell win-rate)
-      const closed = signals.filter(s => s.status === 'closed' && s.outcome);
-      const buyWins   = closed.filter(s => s.cls === 'buy' && (s.outcome === 'TARGET_HIT' || s.outcome === 'WIN')).length;
-      const buyTotal  = closed.filter(s => s.cls === 'buy').length;
-      const sellWins  = closed.filter(s => s.cls === 'sell' && (s.outcome === 'TARGET_HIT' || s.outcome === 'WIN')).length;
-      const sellTotal = closed.filter(s => s.cls === 'sell').length;
-
-      setSignalReliabilityHints({
-        buy:  buyTotal  > 0 ? { winRate: buyWins  / buyTotal,  sampleSize: buyTotal  } : null,
-        sell: sellTotal > 0 ? { winRate: sellWins / sellTotal, sampleSize: sellTotal } : null,
-        // per-signal-type attribution: genSignal bu map'i kullanarak
-        // firedSignals ile kesisen tiplere skor deltasi uygular
-        bySignalType: stats.bySignalType || {},
-      });
-    } catch {}
+    // v31.62: kazanma orani artik genSignal'a geri beslenmiyor (signals.js basindaki not).
   }, [signals]);
 
   const recordSignal = useCallback((signalData) => {

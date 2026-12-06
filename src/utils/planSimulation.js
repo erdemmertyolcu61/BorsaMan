@@ -197,7 +197,9 @@ export function simulatePlanReturn(signal, bars, opts = {}) {
   }
   if (lastClose == null) return null;                 // giristen sonra hic bar yok
 
-  return { planReturn: r2(realized), exitReason, barsHeld, legs };
+  // v31.62: stopNow = son bardan sonra gecerli stop (acik islemde "su anki stop"), peak = gorulen
+  // en iyi fiyat — yalniz bilgi, getiri hesabina girmez (AL listesi panelinde giris/cikis seviyeleri).
+  return { planReturn: r2(realized), exitReason, barsHeld, legs, stopNow: stop != null ? r2(stop) : null, peak: r2(peak) };
 }
 
 /**

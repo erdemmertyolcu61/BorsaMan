@@ -67,30 +67,13 @@ export function usePaperTradeML() {
     const handler = (e) => {
       const scanData = e.detail || {};
 
-      // ML Forward Test pool stratejisi:
-      // 1. Oncelik: topPicks (advisor'in onayli ilk 10'u) icerisinde mlMatchedCount > 0 olanlar
-      // 2. Eger topPicks'te 3'ten az ML eslesmesi varsa: results (tum 600+ sembol) icerisinden
-      //    ek ML eslesmesi olanlar eklenir — ML Forward Test BUTUN evrende en iyi ML kurali
-      //    esleseni arar, sadece top-10'la sinirli kalmaz.
-      const topPicks  = scanData.topPicks  || [];
-      const allResults = scanData.results  || [];
-
-      const mlInTop = topPicks.filter(p => (p.mlMatchedCount || 0) > 0);
-      let picks = [...topPicks];
-
-      if (mlInTop.length < 3 && allResults.length > 0) {
-        const topSyms = new Set(topPicks.map(p => p.symbol));
-        const extraML = allResults.filter(r =>
-          r?.symbol && !topSyms.has(r.symbol) && (r.mlMatchedCount || 0) > 0
-        );
-        if (extraML.length) {
-          picks = [...topPicks, ...extraML];
-          console.log('[PaperTrade] ML pool genisledildi: topPicks =', topPicks.length,
-            '| results ML eslesmesi =', extraML.length,
-            '| ekstra:', extraML.map(r => r.symbol));
-        }
-      }
-
+      // v31.62: havuz YALNIZ ekrandaki AL listesi (topPicks) — rejim kapisindan, skor tabanindan,
+      // pump kapisindan ve izle-only isaretinden gecmis liste. Eskiden topPicks'te 3'ten az ML
+      // eslesmesi varsa tum tarama sonuclarindan (600+ ham satir) ML eslesenler ekleniyordu; o
+      // satirlar bu kapilardan gecmemis oluyordu (dusus rejiminde izle-only isareti tasimazlar).
+      // Telefondaki 8 islemde (06.12.2026) bu yol kullanilmamis — hepsi gosterilen listedeydi —
+      // ama acik bir kapiydi.
+      const picks = [...(scanData.topPicks || [])];
       console.log('[PaperTrade] Scan event — pool:', picks.length,
         'mlMatched in pool:', picks.filter(p => (p.mlMatchedCount||0) > 0).length);
 

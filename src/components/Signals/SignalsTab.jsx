@@ -3,6 +3,7 @@ import { perfCheckpoint } from '../../utils/signalPerfHistory.js';
 import { useIsMobile } from '../../hooks/useIsMobile.js';
 import { resetTrackingData } from '../../utils/resetStorage.js';
 import { shareExport } from '../../utils/dataExport.js';
+import { planReliability, PLAN_VERDICT_TEXT, PLAN_MIN_SAMPLE } from '../../utils/planReliability.js';
 
 function StatCard({ label, value, color = 'var(--t1)', sub, subColor }) {
   return (
@@ -185,15 +186,12 @@ export default function SignalsTab({ tracker, onAnalyze }) {
   } = tracker || {}; // tracker App.jsx'ten daima gecilir; hook'u kosullu cagirmak
                      // rules-of-hooks ihlaliydi — defansif {} fallback yeterli.
 
-  const reliability = parseInt(stats?.reliability || 0);
-  // v31.26: 0 kapali sinyalde formul sabit 15 doner — bu bir skor degil, taban.
-  // Sayiyi gostermek "guvenilirlik 15" gibi okunuyordu; yeterli ornek yokken
-  // sayi yerine durumu soyluyoruz.
-  const relReady = stats?.reliabilityReady !== false;
-  const relColor = !relReady ? 'var(--t3)'
-    : reliability >= 70 ? 'var(--green)' : reliability >= 50 ? 'var(--yellow)' : 'var(--red)';
-  const winRate = parseFloat(stats?.winRate || 0);
-  const wrColor = winRate >= 60 ? 'var(--green)' : winRate >= 45 ? 'var(--yellow)' : 'var(--red)';
+  // v31.62: "guvenilirlik" = kuralin sonucu (planReliability.js). Eski bilesik skor
+  // (kazanma orani × 0,5 + orneklem + 5G) urunun kuralini olcmuyordu.
+  const rel = useMemo(() => planReliability(signals), [signals]);
+  const relPct = (v) => (Number.isFinite(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}%${Math.abs(v).toFixed(2).replace('.', ',')}` : '—');
+  const relColor = rel.verdict === 'positive' ? 'var(--green)' : rel.verdict === 'negative' ? 'var(--red)'
+    : Number.isFinite(rel.avgNet) ? (rel.avgNet > 0 ? 'var(--green)' : 'var(--red)') : 'var(--t3)';
 
   const filtered = useMemo(() => {
     const all = filterSignals ? filterSignals({}) : signals;
@@ -376,34 +374,30 @@ export default function SignalsTab({ tracker, onAnalyze }) {
       <div style={{ minHeight: 400 }}>
         {tab === 'overview' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            {/* Reliability */}
-            <div style={{ background: 'var(--bg2)', padding: 14, borderRadius: 8 }}>
-              <div style={{ fontSize: 10, color: 'var(--purple)', fontWeight: 700, marginBottom: 10 }}>GÜVENİLİRLİK SKORU</div>
-              <div style={{ fontSize: relReady ? 36 : 20, fontWeight: 800, color: relColor }}>
-                {relReady ? reliability : 'YETERSİZ VERİ'}
+            {/* Reliability — v31.62: kuralin sonucu */}
+            <div style={{ background: 'var(--bg2)', padding: 14, borderRadius: 8, minWidth: 0 }}>
+              <div style={{ fontSize: 10, color: 'var(--purple)', fontWeight: 700, marginBottom: 10 }}>GÜVENİLİRLİK — KURALIN SONUCU</div>
+              <div style={{ fontSize: rel.n ? 30 : 18, fontWeight: 800, color: relColor, fontVariantNumeric: 'tabular-nums' }}>
+                {rel.n ? relPct(rel.avgNet) : 'Veri yok'}
               </div>
-              {relReady ? (
-                <div style={{ height: 8, background: 'var(--bg3)', borderRadius: 4, overflow: 'hidden', marginTop: 8 }}>
-                  <div style={{ width: `${reliability}%`, height: '100%', background: relColor, transition: 'width 0.5s' }} />
-                </div>
-              ) : (
-                <div style={{ fontSize: 10, color: 'var(--t3)', marginTop: 8 }}>
-                  {stats?.closed || 0} / {stats?.reliabilityMinSample ?? 8} kapanmış sinyal — skor bu eşikten sonra anlamlı olur.
-                </div>
-              )}
-              <div style={{ fontSize: 9, color: 'var(--t3)', marginTop: 6 }}>
-                Win-rate × 0.5 + örneklem × 0.2 + ortalama getiri × 0.3
-                {' '}<span style={{ color: 'var(--t2)' }}>= {stats?.reliabilityBase ?? reliability}</span>
+              <div style={{ fontSize: 10.5, color: 'var(--t2)', marginTop: 4, lineHeight: 1.5 }}>
+                AL sinyali başına net getiri (açılışta al, yalnız trailing stop, %0,3 maliyet) ·
+                {' '}{rel.n} kapanan sinyal{Number.isFinite(rel.winPct) ? ` · kârlı %${Math.round(rel.winPct)}` : ''}
+                {Number.isFinite(rel.lo) && <> · %95 aralık {relPct(rel.lo)} … {relPct(rel.hi)}</>}
+                {rel.open > 0 && <> · {rel.open} sinyal sürüyor (şu an {relPct(rel.avgOpenNet)})</>}
+              </div>
+              <div style={{ fontSize: 10.5, color: rel.verdict === 'few' ? 'var(--t3)' : relColor, marginTop: 4 }}>
+                {PLAN_VERDICT_TEXT[rel.verdict]}{rel.verdict === 'few' ? ` (${rel.n}/${PLAN_MIN_SAMPLE})` : ''}
+              </div>
+              <div style={{ fontSize: 9.5, color: 'var(--t3)', marginTop: 6, lineHeight: 1.5 }}>
+                Geçmiş ölçüm (2022–2026): listenin ilk 3'ü +%0,46, tüm AL adayları +%0,67; 2026'da eksi. Aynı hisse aynı gün bir kez sayılır.
               </div>
               {/* v31.22: gün-gün seriden gelen YOL kalitesi terimi. Ayni bitise sahip
                   "istikrarli yukseldi" serisi, "cakilip toparladi" serisinden yuksek puan
                   alir. Sinirli (+/-6) ve ornek sayisiyla olceklenir; veri yoksa tam no-op. */}
               {stats?.pathStats?.n > 0 && (
                 <div style={{ fontSize: 9, color: 'var(--t3)', marginTop: 4 }}>
-                  Yol kalitesi:{' '}
-                  <span style={{ color: (stats.pathAdj || 0) > 0 ? 'var(--green)' : (stats.pathAdj || 0) < 0 ? 'var(--red)' : 'var(--t2)', fontWeight: 700 }}>
-                    {(stats.pathAdj || 0) > 0 ? '+' : ''}{stats.pathAdj || 0}
-                  </span>
+                  Yol:
                   {' '}({stats.pathStats.n} seri, ort. max düşüş {stats.pathStats.avgMaxDD}%)
                   {stats.pathStats.stopQuality?.ratio != null && (
                     <span> · stop sonrası toparlayan: {Math.round(stats.pathStats.stopQuality.ratio * 100)}%
@@ -637,10 +631,11 @@ export default function SignalsTab({ tracker, onAnalyze }) {
         <div style={{ fontSize: 10, fontWeight: 700, color: 'var(--cyan)', marginBottom: 12 }}>GENEL PERFORMANS TABLOSU</div>
         
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 8, marginBottom: 14 }}>
-          <StatCard label="Güvenilirlik" value={reliability} color={relColor} />
-          <StatCard label="Kazanma" value={`%${winRate.toFixed(0)}`} color={wrColor} sub={`${stats?.wins || 0}/${stats?.closed || 0}`} />
-          <StatCard label="5G Ort." value={`${stats?.avgD5 || 0}%`} color={(stats?.avgD5 || 0) > 0 ? 'var(--green)' : 'var(--red)'} />
-          <StatCard label="P/F" value={stats?.profitFactor || '0'} color={(stats?.profitFactor || 0) >= 1 ? 'var(--green)' : 'var(--red)'} />
+          <StatCard label="Sinyal başına" value={rel.n ? relPct(rel.avgNet) : '—'} color={relColor} sub={`${rel.n} kapanan`} />
+          {/* v31.62: kazanma = kuralin (trailing) sonucu; eski +%5/stop tanimi degil */}
+          <StatCard label="Kârlı (kural)" value={Number.isFinite(rel.winPct) ? `%${Math.round(rel.winPct)}` : '—'} color={relColor} sub={`${rel.n} kapanan`} />
+          <StatCard label="5G Ort." value={relPct(stats?.avgD5)} color={(stats?.avgD5 || 0) > 0 ? 'var(--green)' : 'var(--red)'} />
+          <StatCard label="P/F" value={Number.isFinite(stats?.profitFactor) ? stats.profitFactor.toFixed(2).replace('.', ',') : '—'} color={(stats?.profitFactor || 0) >= 1 ? 'var(--green)' : 'var(--red)'} />
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 6 }}>

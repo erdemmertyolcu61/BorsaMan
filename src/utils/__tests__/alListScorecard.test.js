@@ -88,11 +88,15 @@ describe('settleAlPick', () => {
     const bars = [bar('2026-11-23', 100, 110, 99, 109), bar('2026-11-24', 108, 108, 104, 104.5)];
     const r = settleAlPick(p, bars, '2026-11-20', dayKey);
     expect(r).toMatchObject({ status: 'closed', exitReason: 'stop', grossPct: 5 });     // 100 + (110-100)/2
+    expect(r.exitPrice).toBe(105);
+    expect(r.peak).toBe(110);
   });
 
   it('pencere bitmediyse islem surer (anlik deger)', () => {
     const r = settleAlPick(p, [bar('2026-11-23', 100, 103, 99, 102)], '2026-11-20', dayKey);
     expect(r).toMatchObject({ status: 'open', sessions: 1, grossPct: 2, netPct: 1.7, exitReason: null });
+    expect(r.stopNow).toBe(100);                                                     // +%3 goruldu → stop giriste
+    expect(r.exitPrice).toBeNull();
   });
 
   it('30 seans dolunca son kapanistan kapanir', () => {
