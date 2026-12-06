@@ -14,6 +14,7 @@
 // ════════════════════════════════════════════════════════════════════
 
 import { MAX_PLAN_BARS } from './planSimulation.js';
+import { compareToIndex, signalStartDay } from './indexRelative.js';
 
 export const PLAN_COST_PCT = 0.3;
 export const PLAN_MIN_SAMPLE = 30;
@@ -23,12 +24,14 @@ const dayOf = (s) => String(s?.entryFillDay || s?.sessionDay || s?.timestamp || 
 
 /**
  * @param {Array} signals sinyal takibi kayitlari
+ * @param {{indexBars?:Array}} [opts] indexBars: XU100 gunluk barlari — verilirse her kapanan sinyal
+ *   ayni gunlerdeki endeksle karsilastirilir (v31.64, `indexRelative.js`)
  * @returns {{n:number, avgNet:number|null, winPct:number|null, lo:number|null, hi:number|null,
- *   open:number, avgOpenNet:number|null, verdict:'few'|'positive'|'negative'|'flat'}}
+ *   open:number, avgOpenNet:number|null, verdict:'few'|'positive'|'negative'|'flat', index:object|null}}
  */
-export function planReliability(signals, { cost = PLAN_COST_PCT, minSample = PLAN_MIN_SAMPLE } = {}) {
+export function planReliability(signals, { cost = PLAN_COST_PCT, minSample = PLAN_MIN_SAMPLE, indexBars = null } = {}) {
   const seen = new Set();
-  const closed = [], open = [];
+  const closed = [], open = [], trades = [];
   for (const s of Array.isArray(signals) ? signals : []) {
     if (!s || s.cls !== 'buy' || !isNum(s.planReturn)) continue;
     const key = `${s.symbol}|${dayOf(s)}`;
@@ -37,6 +40,7 @@ export function planReliability(signals, { cost = PLAN_COST_PCT, minSample = PLA
     const net = s.planReturn - cost;
     const final = s.planExitReason === 'stop' || (isNum(s.planBarsHeld) && s.planBarsHeld >= MAX_PLAN_BARS);
     (final ? closed : open).push(net);
+    if (final) trades.push({ net, startDay: signalStartDay(s), sessions: s.planBarsHeld });
   }
   const n = closed.length;
   const mean = n ? closed.reduce((a, x) => a + x, 0) / n : null;
@@ -51,6 +55,7 @@ export function planReliability(signals, { cost = PLAN_COST_PCT, minSample = PLA
     n, avgNet: mean, winPct: n ? (closed.filter((x) => x > 0).length / n) * 100 : null, lo, hi,
     open: open.length, avgOpenNet: open.length ? open.reduce((a, x) => a + x, 0) / open.length : null,
     verdict,
+    index: Array.isArray(indexBars) && indexBars.length ? compareToIndex(trades, indexBars, { minSample }) : null,
   };
 }
 

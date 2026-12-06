@@ -220,6 +220,19 @@ export function settleAlList(days, barsBySymbol, dayKeyFn, { today = '', session
 export const alTaken = (p) => !!p?.result && !p.watchOnly && (p.result.status === 'closed' || p.result.status === 'open');
 
 /** Ozet: ilk 3'ten alinanlar. Kapanan islemler kesin, acik olanlar anlik degerle ayri. */
+/** v31.64: kapanan (alinmis) islemler — ayni gunlerdeki XU100 ile karsilastirmak icin (indexRelative.compareToIndex). */
+export function alListIndexTrades(days) {
+  const out = [];
+  for (const d of Array.isArray(days) ? days : []) {
+    for (const p of d.picks || []) {
+      const r = p.result;
+      if (p.watchOnly || !r || r.status !== 'closed' || !Number.isFinite(r.netPct)) continue;
+      out.push({ net: r.netPct, startDay: r.entryDay, sessions: r.sessions });
+    }
+  }
+  return out;
+}
+
 export function summarizeAlList(days) {
   const s = { closed: 0, wins: 0, sumNet: 0, open: 0, sumOpen: 0, skipped: 0, watch: 0, days: 0 };
   for (const d of Array.isArray(days) ? days : []) {

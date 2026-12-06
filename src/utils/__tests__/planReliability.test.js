@@ -35,4 +35,20 @@ describe('planReliability', () => {
   it('bos girdi', () => {
     expect(planReliability(null)).toMatchObject({ n: 0, avgNet: null, verdict: 'few' });
   });
+
+  it('v31.64: XU100 verilirse kapanan sinyaller ayni gunlerdeki endeksle karsilastirilir', () => {
+    const xu = [
+      { date: '2026-11-27', open: 100, close: 100 }, { date: '2026-11-30', open: 100, close: 99 },
+      { date: '2026-12-01', open: 99, close: 98 }, { date: '2026-12-02', open: 98, close: 97 },
+    ];
+    const r = planReliability([
+      sig('AAA', '2026-11-30', -0.7),                                                      // 3 seans: XU100 100 → 97
+      sig('BBB', '2026-11-27', 1.3, { entryBasis: 'next_session', entryFillDay: '2026-11-30' }),
+      sig('CCC', '2026-11-30', 2.3, { planExitReason: 'timeout', planBarsHeld: 2 }),      // suruyor → karsilastirilmaz
+    ], { indexBars: xu });
+    expect(r.index.n).toBe(2);
+    expect(r.index.avgIdx).toBeCloseTo(-3, 9);
+    expect(r.index.avgExcess).toBeCloseTo(((-1 + 3) + (1 + 3)) / 2, 9);
+    expect(planReliability([sig('AAA', '2026-11-30', 1)]).index).toBeNull();
+  });
 });

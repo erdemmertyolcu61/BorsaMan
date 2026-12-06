@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   AL_RULE, AL_LIST_EVIDENCE, selectAlList, recordAlList, alListToSettle, settleAlPick, settleAlList,
-  summarizeAlList, alTaken, MAX_DAYS, MAX_TRIES,
+  summarizeAlList, alTaken, alListIndexTrades, MAX_DAYS, MAX_TRIES,
 } from '../alListScorecard.js';
 import { PLAN_CONST } from '../tradePlan.js';
 import { MAX_PLAN_BARS, simulatePlanReturn } from '../planSimulation.js';
@@ -144,6 +144,7 @@ describe('settleAlList / summarizeAlList', () => {
     expect(s.avgNet).toBeCloseTo(-0.3, 5);
     expect(alTaken(r.days[0].picks[0])).toBe(true);
     expect(alTaken(r.days[0].picks[2])).toBe(false);                // izle-only alinmaz
+    expect(alListIndexTrades(r.days)).toEqual([{ net: r.days[0].picks[0].result.netPct, startDay: '2026-11-23', sessions: 2 }]);
   });
 
   it('bar geldigi halde giris seansi yoksa deneme sayilir, sinirda vazgecilir', () => {

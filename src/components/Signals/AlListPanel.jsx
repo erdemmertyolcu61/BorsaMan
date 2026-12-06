@@ -7,8 +7,11 @@
  * yalnız trailing stop — paper ile aynı), dürüst bir geçmiş cümlesi ve bu telefondaki sonuç.
  * İleri ölçüm alListScorecard.js; skora, sıraya, paper'a geri dönmez.
  */
-import { useState } from 'react';
-import { AL_RULE as R, AL_LIST_EVIDENCE as EV } from '../../utils/alListScorecard.js';
+import { useState, useMemo } from 'react';
+import { AL_RULE as R, AL_LIST_EVIDENCE as EV, alListIndexTrades } from '../../utils/alListScorecard.js';
+import { compareToIndex } from '../../utils/indexRelative.js';
+import { useIndexBars } from '../../hooks/useIndexBars.js';
+import IndexCompareLine from './IndexCompareLine.jsx';
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const nf2 = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -53,6 +56,10 @@ export default function AlListPanel({ card, onAnalyze }) {
   const settledDays = days.filter((d) => d.picks?.some((p) => p.result)).slice(0, 7);
   const allWatch = top.length > 0 && top.every((p) => p.watchOnly);
   const someWatch = !allWatch && top.some((p) => p.watchOnly);
+  // v31.64: ayni gunlerdeki XU100 — sonuc secimden mi piyasadan mi
+  const xu = useIndexBars();
+  const cardDays = card?.days;
+  const vsIndex = useMemo(() => (xu.bars ? compareToIndex(alListIndexTrades(cardDays), xu.bars) : null), [cardDays, xu.bars]);
 
   return (
     <div style={{ margin: '12px 12px 0', padding: 14, background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 10 }}>
@@ -172,6 +179,7 @@ export default function AlListPanel({ card, onAnalyze }) {
                   s.watch > 0 ? `${s.watch} hisse izle listesindeydi` : null].filter(Boolean).join(' · ')}
               </div>
             )}
+            {s.closed > 0 && <IndexCompareLine cmp={vsIndex} status={xu.status} fmt={(v) => signed(v, 2)} />}
             {s.closed < 30 && <div style={{ fontSize: 11.5, color: 'var(--t3)' }}>Henüz az veri — 30 kapanan işlemden önce bir şey söylemez.</div>}
           </div>
         ) : (

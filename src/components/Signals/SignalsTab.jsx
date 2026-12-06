@@ -4,6 +4,8 @@ import { useIsMobile } from '../../hooks/useIsMobile.js';
 import { resetTrackingData } from '../../utils/resetStorage.js';
 import { shareExport } from '../../utils/dataExport.js';
 import { planReliability, PLAN_VERDICT_TEXT, PLAN_MIN_SAMPLE } from '../../utils/planReliability.js';
+import { useIndexBars } from '../../hooks/useIndexBars.js';
+import IndexCompareLine from './IndexCompareLine.jsx';
 
 function StatCard({ label, value, color = 'var(--t1)', sub, subColor }) {
   return (
@@ -188,7 +190,9 @@ export default function SignalsTab({ tracker, onAnalyze }) {
 
   // v31.62: "guvenilirlik" = kuralin sonucu (planReliability.js). Eski bilesik skor
   // (kazanma orani × 0,5 + orneklem + 5G) urunun kuralini olcmuyordu.
-  const rel = useMemo(() => planReliability(signals), [signals]);
+  // v31.64: ayni gunlerdeki XU100 ile karsilastirma — sonucun ne kadari secim, ne kadari piyasa.
+  const xu = useIndexBars();
+  const rel = useMemo(() => planReliability(signals, { indexBars: xu.bars }), [signals, xu.bars]);
   const relPct = (v) => (Number.isFinite(v) ? `${v > 0 ? '+' : v < 0 ? '−' : ''}%${Math.abs(v).toFixed(2).replace('.', ',')}` : '—');
   const relColor = rel.verdict === 'positive' ? 'var(--green)' : rel.verdict === 'negative' ? 'var(--red)'
     : Number.isFinite(rel.avgNet) ? (rel.avgNet > 0 ? 'var(--green)' : 'var(--red)') : 'var(--t3)';
@@ -389,8 +393,9 @@ export default function SignalsTab({ tracker, onAnalyze }) {
               <div style={{ fontSize: 10.5, color: rel.verdict === 'few' ? 'var(--t3)' : relColor, marginTop: 4 }}>
                 {PLAN_VERDICT_TEXT[rel.verdict]}{rel.verdict === 'few' ? ` (${rel.n}/${PLAN_MIN_SAMPLE})` : ''}
               </div>
+              <IndexCompareLine cmp={rel.index} status={xu.status} fmt={relPct} what="sinyal" />
               <div style={{ fontSize: 9.5, color: 'var(--t3)', marginTop: 6, lineHeight: 1.5 }}>
-                Geçmiş ölçüm (2022–2026): listenin ilk 3'ü +%0,46, tüm AL adayları +%0,67; 2026'da eksi. Aynı hisse aynı gün bir kez sayılır.
+                Geçmiş ölçüm (2022–2026): listenin ilk 3'ü +%0,46, tüm AL adayları +%0,67; 2026'da eksi. Bu getirinin çoğu piyasanın kendisi: AL adayları 10 seansta evren ortalamasının yalnız +%0,24 üstünde (her yıl artı). Aynı hisse aynı gün bir kez sayılır.
               </div>
               {/* v31.22: gün-gün seriden gelen YOL kalitesi terimi. Ayni bitise sahip
                   "istikrarli yukseldi" serisi, "cakilip toparladi" serisinden yuksek puan
