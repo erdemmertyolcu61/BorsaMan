@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ratchetStop, advanceTrail, initTrailState } from '../trailingStop.js';
+import { ratchetStop, advanceTrail, initTrailState, paperTrailCheck, rebuildPaperTrail } from '../trailingStop.js';
 import { simulatePlanReturn } from '../planSimulation.js';
 
 describe('trailingStop.ratchetStop', () => {
@@ -98,5 +98,60 @@ describe('trailingStop.advanceTrail', () => {
     expect(out).toMatchObject({ reason: 'stop', level: 106 });
     expect(sim.exitReason).toBe('stop');
     expect(sim.planReturn).toBeCloseTo((out.level / 100 - 1) * 100, 6);
+  });
+});
+
+// ── v31.63: ortak paper adimi + eski pozisyonun gecmisten kurulmasi ──
+
+describe('paperTrailCheck (ML paper + standart paper ortak)', () => {
+  const pos = { entry: 100, stop: 95, trail: null, entrySession: '2026-12-01', filledAtOpen: false };
+  it('seans ici giris gununde o gunun dibi/zirvesi kullanilmaz; stop seans boyunca sabit', () => {
+    const r = paperTrailCheck(pos, { price: 101, open: 90, high: 120, low: 80 }, { sessionKey: '2026-12-01', msSinceCheck: 0 });
+    expect(r.exit).toBeNull();
+    expect(r.trail.peak).toBe(101);
+    expect(r.stop).toBe(95);
+  });
+  it('sonraki seans: onceki zirve stop\'u ceker; +%5 ustu kazancin yarisi', () => {
+    const r1 = paperTrailCheck(pos, { price: 106 }, { sessionKey: '2026-12-01', msSinceCheck: 0 });
+    const r2 = paperTrailCheck({ ...pos, trail: r1.trail, stop: r1.stop }, { price: 105, open: 105, high: 105.5, low: 104 }, { sessionKey: '2026-12-02', msSinceCheck: 0 });
+    expect(r2.stop).toBe(103);                    // 100 + (106-100)/2
+    expect(r2.exit).toBeNull();
+  });
+  it('acilis stop\'un altinda → acilistan (GAP); izlemiyorken degen stop seviyeden (STALE); kar koruma TRAIL', () => {
+    const t = { stop: 103, peak: 106, session: '2026-12-01', sessions: 1 };
+    const gap = paperTrailCheck({ ...pos, trail: t, stop: 103 }, { price: 101, open: 100, high: 102, low: 99 }, { sessionKey: '2026-12-02', msSinceCheck: 0 });
+    expect(gap.exit).toEqual({ price: 100, reason: 'TRAIL_GAP' });
+    // zirve girişte kaldı (stop çekilmez); açılış stop'un üstünde, fiyat izlemediğimiz sırada altına indi
+    const stale = paperTrailCheck({ ...pos, trail: { stop: 96, peak: 100, session: '2026-12-01', sessions: 1 }, stop: 96 }, { price: 90, open: 99, high: 99, low: 89 }, { sessionKey: '2026-12-02', msSinceCheck: 6 * 3600e3 });
+    expect(stale.exit).toEqual({ price: 96, reason: 'STOP_STALE' });
+  });
+  it('hedef satis yok: fiyat hedefin cok ustunde de olsa acik kalir', () => {
+    const r = paperTrailCheck({ ...pos, target: 105 }, { price: 130, open: 120, high: 131, low: 119 }, { sessionKey: '2026-12-03', msSinceCheck: 0 });
+    expect(r.exit).toBeNull();
+  });
+});
+
+describe('rebuildPaperTrail (eski kuralla acilmis pozisyon)', () => {
+  const k = (d) => String(d).slice(0, 10);
+  const bar = (date, open, high, low, close) => ({ date, open, high, low, close });
+  const pos = { entry: 100, stop: 95, entrySession: '2026-12-01' };
+  it('giris gunu kullanilmaz; sonraki seanslarin zirvesi stop\'u ceker, planSimulation ile ayni', () => {
+    const bars = [bar('2026-12-01', 90, 130, 80, 100), bar('2026-12-02', 101, 110, 100, 108), bar('2026-12-03', 108, 109, 106, 107)];
+    const r = rebuildPaperTrail(pos, bars, k);
+    expect(r.exit).toBeNull();
+    expect(r.trail).toMatchObject({ peak: 110, session: '2026-12-03', sessions: 3 });
+    const sim = simulatePlanReturn({ cls: 'buy', entryPrice: 100, stop: 95, timestamp: Date.parse('2026-12-02T09:00:00Z') }, bars.slice(1));
+    expect(r.stop).toBe(sim.stopNow);
+    expect(r.stop).toBe(105);
+  });
+  it('kurala gore stop gecmiste degdiyse o seviyeden kapanir', () => {
+    const bars = [bar('2026-12-02', 101, 110, 100, 108), bar('2026-12-03', 107, 107, 101, 102)];
+    const r = rebuildPaperTrail(pos, bars, k);
+    expect(r.exit).toMatchObject({ price: 105, reason: 'TRAIL_STALE', day: '2026-12-03' });
+  });
+  it('bar yoksa bugunden baslar', () => {
+    const r = rebuildPaperTrail(pos, [], k);
+    expect(r.exit).toBeNull();
+    expect(r.trail).toMatchObject({ stop: 95, peak: 100, sessions: 0 });
   });
 });

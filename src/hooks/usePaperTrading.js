@@ -8,7 +8,9 @@
  *   1. AI Advisor scan tamamlandiginda `advisor-scan-complete` CustomEvent'i dinler
  *   2. Auto-trade aciksa confidence >= MIN_CONFIDENCE olan AL sinyallerini otomatik girer
  *   3. Her 30 saniyede BigPara batch ile canli fiyat kontrolu yapar
- *   4. Stop/hedef vurunca pozisyonu otomatik kapatir
+ *   4. v31.63: cikis YALNIZ TRAILING (urunun kurali, ML paper ile ayni fonksiyon — trailingStop.paperTrailCheck):
+ *      +%3'te stop girise, +%5 ustunde kazancin yarisi; hedef satis emri degil; en fazla 30 seans.
+ *      Eskiden sabit stop + hedefte tam satis vardi (kullanici 06.12.2026: "Trailing'e cevir").
  *   5. Performans metriklerini hesaplar (winRate, expectancy, maxDD, Sharpe)
  *   6. Phase 9 icin: `paper-trade-performance` CustomEvent dispatch eder (parametre bridge)
  *
@@ -20,7 +22,11 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { fetchBigParaBatchPrices, isBistOpenNow } from '../utils/fetchEngine.js';
+import { fetchBigParaBatchPrices, isBistOpenNow, istanbulDayKey } from '../utils/fetchEngine.js';
+import { parseSessionDate } from '../utils/liveSession.js';
+import { fetchDailyBarsMap } from '../utils/dailyBarsBatch.js';
+import { paperTrailCheck, rebuildPaperTrail, initTrailState } from '../utils/trailingStop.js';
+import { MAX_PLAN_BARS } from '../utils/planSimulation.js';
 
 // ── Konfigurasyon (Phase 9'da backtest sonuclari ile auto-tune edilecek) ──
 const STORAGE_KEY     = 'bist_paper_trading_v1';
@@ -207,6 +213,9 @@ export function usePaperTrading() {
         // Signal Attribution: trade acilirken hangi sinyaller ateslemisti?
         // Kapaninca bySignalType win-rate'ini guncellemek icin kullanilir.
         firedSignals: Array.isArray(pick.firedSignals) ? pick.firedSignals : [],
+        // v31.63: trailing durumu (stop seans boyunca sabit, zirve sonraki seansta ceker)
+        trail: initTrailState(entry, stop),
+        exitRule: 'trailing',
       };
 
       return {
@@ -218,7 +227,7 @@ export function usePaperTrading() {
   }, []);
 
   // ── Pozisyon kapat ──
-  const closePosition = useCallback((symbol, reason, exitPrice) => {
+  const closePosition = useCallback((symbol, reason, exitPrice, extra = null) => {
     setState(prev => {
       const pos = prev.positions.find(p => p.symbol === symbol);
       if (!pos) return prev;
@@ -231,7 +240,8 @@ export function usePaperTrading() {
       const closed = {
         ...pos,
         exit: price,
-        exitReason: reason,  // 'STOP' | 'TARGET' | 'MANUAL' | 'EOD'
+        exitReason: reason,  // v31.63: STOP | TRAIL (+_GAP / +_STALE) | TIME_LIMIT | MANUAL (eski kayitlarda TARGET)
+        ...(extra || {}),
         closedAt: new Date().toISOString(),
         heldMs: held,
         pnl:    Math.round(pnl * 100) / 100,
@@ -267,6 +277,7 @@ export function usePaperTrading() {
 
   // ── Canli fiyat guncelleme + stop/target kontrolu ──
   const monitorRef = useRef(false);
+  const lastCheckRef = useRef(0);
   useEffect(() => {
     const monitor = async () => {
       if (monitorRef.current) return;
@@ -278,26 +289,29 @@ export function usePaperTrading() {
         const prices = await fetchBigParaBatchPrices();
         if (!prices || Object.keys(prices).length === 0) return;
 
-        // Once fiyatlari guncelle
-        setState(prev => {
-          const updated = prev.positions.map(pos => {
-            const live = prices[pos.symbol];
-            if (!live?.price) return pos;
-            return { ...pos, currentPrice: live.price };
-          });
-          return { ...prev, positions: updated };
-        });
-
-        // Sonra stop/target kontrolu (state guncellendikten sonra)
-        setTimeout(() => {
-          const { positions: current } = stateRef.current;
-          for (const pos of current) {
-            const live = prices[pos.symbol];
-            if (!live?.price) continue;
-            if (live.price <= pos.stop)   closePosition(pos.symbol, 'STOP',   live.price);
-            else if (live.price >= pos.target) closePosition(pos.symbol, 'TARGET', live.price);
-          }
-        }, 100);
+        // v31.63: YALNIZ TRAILING — ML paper ile ayni adim (trailingStop.paperTrailCheck).
+        // Hedefte satis YOK. Mobilde uygulama kapaliyken degen stop seviyeden dolar (exitFill).
+        const msSinceCheck = lastCheckRef.current ? Date.now() - lastCheckRef.current : Infinity;
+        lastCheckRef.current = Date.now();
+        const updates = new Map();
+        const exits = [];
+        for (const pos of stateRef.current.positions) {
+          const live = prices[pos.symbol];
+          if (!live?.price) continue;
+          if (!pos.trail) { updates.set(pos.symbol, { currentPrice: live.price }); continue; }   // once gecmisten kurulur
+          const sessionDate = parseSessionDate(live.sessionDate);
+          const sessionKey = (sessionDate && istanbulDayKey(sessionDate)) || istanbulDayKey(Date.now());
+          const step = paperTrailCheck({
+            entry: pos.entry, stop: pos.stop, trail: pos.trail,
+            entrySession: istanbulDayKey(pos.openedAt), filledAtOpen: pos.fillBasis === 'session_open',
+          }, live, { sessionKey, msSinceCheck, maxSessions: MAX_PLAN_BARS });
+          updates.set(pos.symbol, { currentPrice: live.price, trail: step.trail, stop: step.stop ?? pos.stop });
+          if (step.exit) exits.push({ symbol: pos.symbol, ...step.exit });
+        }
+        if (updates.size) {
+          setState(prev => ({ ...prev, positions: prev.positions.map(p => (updates.has(p.symbol) ? { ...p, ...updates.get(p.symbol) } : p)) }));
+        }
+        for (const x of exits) closePosition(x.symbol, x.reason, x.price);
       } finally {
         monitorRef.current = false;
       }
@@ -305,6 +319,31 @@ export function usePaperTrading() {
 
     const interval = setInterval(monitor, MONITOR_MS);
     return () => clearInterval(interval);
+  }, [closePosition]);
+
+  // ── v31.63: eski kuralla acilmis pozisyonlarin trailing durumunu resmi barlardan kur ──
+  // Girisden bu yana gorulen zirve stop'u ceker; kurala gore stop gecmiste degmisse pozisyon o
+  // seviyeden kapanir (isaretli: migratedExit). Bar alinamazsa trailing bugunden baslar.
+  const migratedRef = useRef(false);
+  useEffect(() => {
+    if (migratedRef.current) return;
+    const legacy = stateRef.current.positions.filter(p => !p.trail);
+    if (!legacy.length) { migratedRef.current = true; return; }
+    migratedRef.current = true;
+    (async () => {
+      let barsMap = {};
+      try { barsMap = await fetchDailyBarsMap(legacy.map(p => p.symbol)); } catch { barsMap = {}; }
+      const exits = [];
+      const ups = new Map();
+      for (const p of legacy) {
+        const r = rebuildPaperTrail({ entry: p.entry, stop: p.stop, entrySession: istanbulDayKey(p.openedAt) },
+          barsMap[p.symbol] || [], istanbulDayKey, { maxSessions: MAX_PLAN_BARS });
+        if (r.exit) exits.push({ symbol: p.symbol, ...r.exit });
+        else ups.set(p.symbol, { trail: r.trail, stop: r.stop ?? p.stop, exitRule: 'trailing', trailRebuiltAt: Date.now() });
+      }
+      if (ups.size) setState(prev => ({ ...prev, positions: prev.positions.map(p => (ups.has(p.symbol) ? { ...p, ...ups.get(p.symbol) } : p)) }));
+      for (const x of exits) closePosition(x.symbol, x.reason, x.price, { migratedExit: true, exitDay: x.day || null });
+    })();
   }, [closePosition]);
 
   // ── Advisor scan tamamlandiginda TOP 5'i otomatik al ──
@@ -366,20 +405,6 @@ export function usePaperTrading() {
     const s = freshState();
     setState(s);
   }, []);
-
-  // ── EOD (borsa kapanis) tum pozisyonlari kapat ──
-  useEffect(() => {
-    const handler = () => {
-      const { positions, autoTrade } = stateRef.current;
-      if (!autoTrade || !positions.length) return;
-      // 17:30 kapanisi: eod mode'da tum acik pozisyonlari kapat
-      for (const pos of positions) {
-        closePosition(pos.symbol, 'EOD', pos.currentPrice || pos.entry);
-      }
-    };
-    window.addEventListener('market-close-eod', handler);
-    return () => window.removeEventListener('market-close-eod', handler);
-  }, [closePosition]);
 
   const performance = calcPerformance(state);
 

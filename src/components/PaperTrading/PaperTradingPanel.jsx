@@ -959,15 +959,15 @@ function StandardPaperPanel({ paperTrading, tab, setTab, sortHistory, setSortHis
                         <td style={{ padding: '7px 10px' }}>
                           <span style={{
                             fontSize: 8, padding: '1px 6px', borderRadius: 3, fontWeight: 700,
-                            background: String(t.exitReason||'').startsWith('TARGET') ? 'rgba(34,197,94,0.15)'
+                            background: /^(TARGET|TRAIL)/.test(String(t.exitReason||'')) ? 'rgba(34,197,94,0.15)'
                               : String(t.exitReason||'').startsWith('STOP') ? 'rgba(244,63,94,0.15)'
                               : t.exitReason === 'EOD' ? 'rgba(251,191,36,0.15)'
                               : 'rgba(255,255,255,0.08)',
-                            color: String(t.exitReason||'').startsWith('TARGET') ? '#22c55e'
+                            color: /^(TARGET|TRAIL)/.test(String(t.exitReason||'')) ? '#22c55e'
                               : String(t.exitReason||'').startsWith('STOP') ? '#f43f5e'
                               : t.exitReason === 'EOD' ? '#fbbf24'
                               : 'var(--t3)',
-                            border: `1px solid ${String(t.exitReason||'').startsWith('TARGET') ? 'rgba(34,197,94,0.3)'
+                            border: `1px solid ${/^(TARGET|TRAIL)/.test(String(t.exitReason||'')) ? 'rgba(34,197,94,0.3)'
                               : String(t.exitReason||'').startsWith('STOP') ? 'rgba(244,63,94,0.3)'
                               : 'rgba(255,255,255,0.1)'}`,
                           }}>{t.exitReason}</span>

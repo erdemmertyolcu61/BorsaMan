@@ -19,13 +19,12 @@
 // ════════════════════════════════════════════════════════════════════
 
 import { applyEntryCost, applyExitCost, liquiditySlippagePct } from './tradingCosts.js';
-import { resolveExitPrice } from './exitFill.js';
 import { computeLiveEdge } from './liveEdge.js';
 import { isKapRiskGuardEnabled } from './dataLayerPolicy.js';
 import { decidePendingFill } from './sessionEntry.js';
 import { latestSessionDayKey, parseSessionDate } from './liveSession.js';
 import { istanbulDayKey } from './signalPerfHistory.js';
-import { advanceTrail, initTrailState } from './trailingStop.js';
+import { paperTrailCheck } from './trailingStop.js';
 import { MAX_PLAN_BARS } from './planSimulation.js';
 
 const STORAGE_KEY = 'bist_paper_ml_engine_v1';
@@ -629,38 +628,21 @@ export class PaperTradeEngine {
       const openedAt = trade.opened_at || trade.openedAt;
       const sessionDate = parseSessionDate(live.sessionDate);
       const sessionKey = (sessionDate && istanbulDayKey(sessionDate)) || istanbulDayKey(Date.now());
-      const entrySession = openedAt ? istanbulDayKey(openedAt) : '';
-      // Pozisyon bu seansin TAMAMINDA acik miydi? Seans ici alimda o gunun
-      // acilis/zirve/dibi giristen once olusmus olabilir — kullanilmaz.
-      const wholeSession = !!entrySession && (sessionKey > entrySession
-        || (sessionKey === entrySession && (trade.fillBasis || trade.fill_basis) === 'session_open'));
       const key = String(trade.id);
-      const { state, exit } = advanceTrail(trails[key] || initTrailState(entry, trade.stop_price), {
-        entry, price: live.price, sessionKey, open: live.open, high: live.high, low: live.low,
-        wholeSession, maxSessions: MAX_HOLD_SESSIONS,
-      });
-      trails[key] = state;
+      // v31.63: karar mantigi trailingStop.paperTrailCheck'te — standart paper ayni fonksiyonu kullanir.
+      // Seans ici alimda o gunun acilis/zirve/dibi giristen once olusmus olabilir (filledAtOpen=false).
+      const step = paperTrailCheck({
+        entry, stop: trade.stop_price, trail: trails[key] || null,
+        entrySession: openedAt ? istanbulDayKey(openedAt) : '',
+        filledAtOpen: (trade.fillBasis || trade.fill_basis) === 'session_open',
+      }, live, { sessionKey, msSinceCheck, maxSessions: MAX_HOLD_SESSIONS });
+      trails[key] = step.trail;
       trailsDirty = true;
-      if (Number.isFinite(state.stop) && state.stop !== trade.stop_price) trade.stop_price = Math.round(state.stop * 100) / 100;
+      if (Number.isFinite(step.stop) && step.stop !== trade.stop_price) trade.stop_price = step.stop;
 
-      if (!exit) continue;
-      // Stop girisin ustune cekilmisse bu bir kar koruma cikisidir, zarar stopu degil.
-      const tag = Number.isFinite(state.stop) && state.stop >= entry ? 'TRAIL' : 'STOP';
-      let fillPrice = null;
-      let reason = tag;
-      if (exit.reason === 'timeout') {
-        fillPrice = live.price; reason = 'TIME_LIMIT';
-      } else if (exit.basis === 'gap') {
-        fillPrice = exit.level; reason = `${tag}_GAP`;           // seans stop'un altinda acildi
-      } else if (exit.basis === 'level') {
-        fillPrice = exit.level; reason = `${tag}_STALE`;         // dip stop'a degdi, sonra toparladi
-      } else {
-        // v31.34: SEVIYEDEN dolum (bkz. exitFill.js) — izlemiyorken dusen fiyati iddia etme.
-        const fill = resolveExitPrice({ level: state.stop, livePrice: live.price,
-                                        msSinceCheck, kind: 'stop', isBuy: true });
-        fillPrice = fill.price;
-        if (fill.stale) reason = `${tag}_STALE`;
-      }
+      if (!step.exit) continue;
+      const fillPrice = step.exit.price;
+      const reason = step.exit.reason;
       if (fillPrice != null) {
         await this.closeTrade(trade.id, fillPrice, reason);
         delete trails[key];
