@@ -74,6 +74,10 @@ export default function AlListPanel({ card, onAnalyze }) {
   const settledDays = days.filter((d) => d.picks?.some((p) => p.result)).slice(0, 7);
   const allWatch = top.length > 0 && top.every((p) => p.watchOnly);
   const someWatch = !allWatch && top.some((p) => p.watchOnly);
+  // v31.66: kullanici karari (12.12.2026) — DUSUS'te kapidan gecen AL alinir, yarim boyut.
+  // `filler` alani v31.66'dan once yoktu: o gunlerin izle listesi rejim kapisindan geliyordu.
+  const legacyBearWatch = allWatch && top.some((p) => !p.filler && !p.bestOfDay);
+  const bearTaken = top.some((p) => !p.watchOnly && p.gate === 'BEAR');
   // v31.64: ayni gunlerdeki XU100 — sonuc secimden mi piyasadan mi
   const xu = useIndexBars();
   const cardDays = card?.days;
@@ -158,7 +162,15 @@ export default function AlListPanel({ card, onAnalyze }) {
             <div style={{ fontSize: 12, color: 'var(--yellow)', lineHeight: 1.5 }}>
               {/* v31.62: kayittaki `regime` genislik rejimi (regimeEngine) — AL kapisinin rejimi degil;
                   burada yalniz izle-only isaretine bakilir. */}
-              Liste yalnız izlemek için: rejim kapısı bugün alım önermiyor (paper da açmaz).
+              {legacyBearWatch
+                ? 'Bu liste yalnız izlemek içindi: rejim kapısı o gün düşüş diyordu. 12.12.2026\'dan beri düşüşte de alınır (yarım boyut).'
+                : 'Bugün kalite tabanını geçen AL yok; liste tamamlayıcı adaylarla dolduruldu (izle, paper açmaz).'}
+            </div>
+          )}
+          {bearTaken && (
+            <div style={{ fontSize: 12, color: 'var(--t2)', lineHeight: 1.5 }}>
+              Rejim kapısı düşüş diyor: kural alır ama <b>yarım boyutla</b> (kullanıcı kararı, 12.12.2026). Geçmişte düşüş
+              {' '}günlerinin AL adayları işlem başına {signed(EV.bearAvgNet, 2)}, 2025–26'da {signed(EV.bearRecentAvgNet, 2)} getirdi.
             </div>
           )}
           {someWatch && (
@@ -200,14 +212,14 @@ export default function AlListPanel({ card, onAnalyze }) {
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
                 <div style={{ fontWeight: 600, color: 'var(--t1)' }}>İzle listesindekiler alınsaydı</div>
                 <div style={{ fontSize: 11.5, color: 'var(--t3)' }}>
-                  Kural bunları almaz (çoğu, rejim kapısı düşüş dediği gün). Aynı kuralla ölçülür; yukarıdaki sonuca karışmaz.
+                  Kural bunları almaz: 12.12.2026'ya kadar düşüş günlerinin AL'leri, sonra yalnız listeyi tamamlayan adaylar.
+                  {' '}Aynı kuralla ölçülür; yukarıdaki sonuca karışmaz.
                 </div>
                 <SummaryLines t={w} />
                 {w.skipped > 0 && <div style={{ color: 'var(--t3)' }}>{w.skipped} hisse açılışı stop'un altında olduğu için alınmazdı</div>}
                 {w.closed > 0 && <IndexCompareLine cmp={watchVsIndex} status={xu.status} fmt={(v) => signed(v, 2)} />}
                 <div style={{ fontSize: 11.5, color: 'var(--t3)' }}>
-                  Geçmişte düşüş günlerinin AL adayları işlem başına {signed(EV.bearAvgNet, 2)} (son iki yılda {signed(EV.bearRecentAvgNet, 2)}) getirdi;
-                  {' '}almama kararı buna dayanıyor. Bu satır o kararın ileri ölçümü — 30 kapanan işlemden önce bir şey söylemez.
+                  30 kapanan işlemden önce bir şey söylemez.
                 </div>
               </div>
             )}

@@ -16,10 +16,11 @@
 // liste kapanmis barlardan kurulur, dayanak gunu icin ilk liste kalir. Seans icinde kurulan
 // liste ertesi acilista alinacak listeyle ayni olmayabilir; olculmez.
 //
-// IZLE-ONLY (v31.65): kural izle isaretli hisseyi ALMAZ (rejim kapisi DUSUS ya da listeyi
-// tamamlayan aday). Kullanici (12.12.2026): "PGSUS, TOASO, THYAO onerdi ama giris cikis yerleri
-// yoktu". Artik ayni kuralla "alinsaydi" sonucu da yazilir ve AYRI ozetlenir — alinan islemlerin
-// sonucuna karismaz; DUSUS'te almama kararinin ileri olcumu budur.
+// IZLE-ONLY (v31.65): kural izle isaretli hisseyi ALMAZ. Kullanici (12.12.2026): "PGSUS, TOASO,
+// THYAO onerdi ama giris cikis yerleri yoktu". Artik ayni kuralla "alinsaydi" sonucu da yazilir ve
+// AYRI ozetlenir — alinan islemlerin sonucuna karismaz. v31.66'ya kadar izle-only'nin cogu DUSUS
+// gunlerinin AL'leriydi; kullanici karariyla (12.12.2026, "Degistir") onlar artik alinir (yarim
+// boyut) — izle-only yalniz listeyi tamamlayan adaylar. `gate` kapinin rejimini kaydeder.
 // SAF: depolama yalniz load/persist icinde. Skora, siraya, paper motoruna geri donmez.
 // ════════════════════════════════════════════════════════════════════
 
@@ -118,6 +119,7 @@ export function recordAlList(days, detail, now = Date.now()) {
     stop: Number(p.stop) > 0 ? r2(Number(p.stop)) : null,
     score: isNum(p.score) ? Math.round(p.score * 10) / 10 : null,
     watchOnly: !!p._watchOnly, bestOfDay: !!p._bestOfDay,
+    gate: p._gateRegime || null, filler: !!p._fillerWatch,
   });
   const all = shown.map(slim);
   const rec = {

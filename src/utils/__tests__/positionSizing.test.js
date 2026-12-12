@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   applyConvictionSizing, convictionTierOf,
-  TIER_MULT, NEUTRAL_EXTRA_MULT, MAX_MULT,
+  TIER_MULT, NEUTRAL_EXTRA_MULT, BEAR_EXTRA_MULT, MAX_MULT,
   suggestPosition, sizeMultOf, setTradingCapital, getTradingCapital, DEFAULT_CAPITAL,
 } from '../positionSizing.js';
 
@@ -63,9 +63,27 @@ describe('positionSizing.applyConvictionSizing', () => {
   it('accepts a regime fallback when the pick has none', () => {
     const withFallback = applyConvictionSizing(1, { convictionTier: 'sniper' }, 'NEUTRAL');
     expect(withFallback).toBeCloseTo(NEUTRAL_EXTRA_MULT, 6);
-    // a stamped regime on the pick takes precedence over the fallback
-    const stamped = applyConvictionSizing(1, { convictionTier: 'sniper', _regime: 'BULL' }, 'NEUTRAL');
+    // the gate stamp takes precedence over the fallback
+    const stamped = applyConvictionSizing(1, { convictionTier: 'sniper', _gateRegime: 'BULL' }, 'NEUTRAL');
     expect(stamped).toBe(1);
+  });
+
+  it('v31.66: sizes by the GATE regime, not the breadth regime in _regime', () => {
+    // Gated buys carry the breadth regime (RANGE / VOLATILE / BULL / BEAR) in _regime. Before
+    // v31.66 that hid the YATAY half size: 'RANGE' never equals 'NEUTRAL'.
+    const ranged = applyConvictionSizing(1, { convictionTier: 'sniper', _regime: 'BULL', _gateRegime: 'NEUTRAL' }, 'NEUTRAL');
+    expect(ranged).toBeCloseTo(NEUTRAL_EXTRA_MULT, 6);
+    const viaScan = applyConvictionSizing(1, { convictionTier: 'sniper', _regime: 'RANGE' }, 'NEUTRAL');
+    expect(viaScan).toBeCloseTo(NEUTRAL_EXTRA_MULT, 6);
+    // a breadth-BEAR day under a BULL gate is not halved again (riskMult already lowers the base)
+    expect(applyConvictionSizing(1, { convictionTier: 'sniper', _regime: 'BEAR' }, 'BULL')).toBe(1);
+  });
+
+  it('v31.66: halves BEAR-gate buys like NEUTRAL (user decision 12.12.2026)', () => {
+    const bear = applyConvictionSizing(1, { convictionTier: 'flagged', _gateRegime: 'BEAR' });
+    expect(bear).toBeCloseTo(TIER_MULT.flagged * BEAR_EXTRA_MULT, 6);
+    expect(applyConvictionSizing(1, { cls: 'sell', _gateRegime: 'BEAR' })).toBe(TIER_MULT.sell);
+    expect(sizeMultOf({ convictionTier: 'sniper', _gateRegime: 'BEAR' })).toBeCloseTo(BEAR_EXTRA_MULT, 6);
   });
 
   it('treats an invalid incoming multiplier as 1 rather than propagating it', () => {

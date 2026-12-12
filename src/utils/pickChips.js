@@ -20,8 +20,9 @@ export const MAX_VISIBLE_CHIPS = 3;
 // 2026-10, canli AL filtresinden gecen ~68.600 aday, sinyal gunu rejimi, ertesi acilis
 // girisi, canli stop + yalniz-trailing, %0,3 maliyet (scripts/feature-edge-report.mjs
 // --only rejim,skor). Rakam degisirse YALNIZ burada degisir.
+// v31.66: bear cumlesi 586 hissede yeniden olculdu (12.12.2026, ayni rapor satirlari).
 export const REGIME_EVIDENCE = Object.freeze({
-  bear: 'Ölçüm (257 hisse, 4 yıl): düşüş rejiminde açılan AL işlem başına ort. +%0,1, son iki yılda −%0,2 — üç rejimin en zayıfı.',
+  bear: 'Ölçüm (586 hisse, 2022–26): düşüş günlerinin AL adayları işlem başına ort. +%0,2, 2025–26\'da ≈0 — üç rejimin en zayıfı.',
   neutral: 'Ölçüm (257 hisse, 4 yıl): yatay rejimde AL işlem başına ort. +%0,5 (yükselişte +%1,1); son iki yılda ≈0.',
 });
 export const SCORE_EVIDENCE = Object.freeze({
@@ -50,20 +51,20 @@ export function buildPickChips(p = {}) {
       'Paper hesap bunu açmaz, lot önerisi yok — izleme amaçlı.',
     ].join('\n'));
   } else if (isBuy && p._watchOnly) {
-    add('watch', 'İzle · alım değil', 'danger', 0, [
-      'Piyasa düşüş trendinde: bu isim izlemek için gösteriliyor, yeni pozisyon önerilmez.',
-      REGIME_EVIDENCE.bear,
-    ].join('\n'));
+    add('watch', 'İzle · alım değil', 'danger', 0,
+      'Bu isim izlemek için gösteriliyor, yeni pozisyon önerilmez. Paper hesap açmaz, lot önerisi yok.');
   }
   if (p.kapRisk) {
     add('kaprisk', KAP_TYPE_LABELS[p.kapRisk] || 'KAP tedbiri', 'danger', 1,
       `${p.kapRiskLabel || 'İşlem tedbiri'} — KAP, son 7 gün. Bu hisse AL listesine alınmaz.`);
   }
   if (isBuy && p._counterRegime && !p._watchOnly) {
-    add('counter', 'Rejime karşı', 'warn', 2, [
-      'Piyasa yükseliş rejiminde değil.',
-      REGIME_EVIDENCE.neutral,
-      'Küçük pozisyon / sıkı stop.',
+    // v31.66: duşus rejiminde de kapidan gecen AL alinir (kullanici karari 12.12.2026), yarim boyut
+    const bear = p._gateRegime === 'BEAR';
+    add('counter', bear ? 'Düşüş rejiminde' : 'Rejime karşı', 'warn', 2, [
+      bear ? 'Piyasa düşüş trendinde. Bu AL alınır ama yarım boyutla (kullanıcı kararı, 12.12.2026).' : 'Piyasa yükseliş rejiminde değil.',
+      bear ? REGIME_EVIDENCE.bear : REGIME_EVIDENCE.neutral,
+      bear ? 'Skor ≥58, günde en fazla 4 AL.' : 'Küçük pozisyon / sıkı stop.',
     ].join('\n'));
   }
 

@@ -34,6 +34,14 @@ describe('buildPickChips', () => {
     expect(keys).not.toContain('counter');
   });
 
+  it('v31.66: a BEAR-gate buy is tradeable — says half size, not "watch"', () => {
+    const chips = buildPickChips({ cls: 'buy', _counterRegime: true, _gateRegime: 'BEAR' });
+    const c = chips.find(x => x.key === 'counter');
+    expect(c.label).toBe('Düşüş rejiminde');
+    expect(c.title).toMatch(/yarım boyut/);
+    expect(chips.some(x => x.key === 'watch')).toBe(false);
+  });
+
   it('v31.53: evidence lines quote the current measurement, not the retired one', () => {
     const text = buildPickChips({
       cls: 'buy', convictionTier: 'sniper', score: 80, _watchOnly: true,

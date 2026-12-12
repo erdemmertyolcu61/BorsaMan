@@ -30,9 +30,26 @@ export const TIER_MULT = { sniper: 1.0, flagged: 0.75, early: 0.5, sell: 1.0 };
  * 0.8, beklentisi -%1,98 NET olan bir rejim icin cok hafif. Bu katman uzerine
  * 0.5 daha koyar → toplam ~0.4. Iki farkli siniflandiricinin (regimeEngine ve
  * classifyBistRegime) ayni yone bakmasi tesaduf degil; hedeflenen toplam doz budur.
- * DUSUS zaten `_watchOnly` (hic pozisyon acilmaz) → burada ayrica cezalandirilmaz.
+ *
+ * v31.66 DUZELTME: carpan kapinin rejimine (`_gateRegime`, yoksa tarama rejimi) bakar. Once
+ * `pick._regime`'e bakiyordu; kapidan gecen AL'lerde o alan GENISLIK rejimidir (BULL / RANGE /
+ * VOLATILE / BEAR — 'NEUTRAL' yok), yani YATAY yarim boyutu kapidan gecen AL'lere hic
+ * uygulanmiyordu.
  */
 export const NEUTRAL_EXTRA_MULT = 0.5;
+
+/**
+ * v31.66 — DUSUS icin ayni dozaj (kullanici karari 12.12.2026: DUSUS'te AL'ler alinir).
+ * Olcum (586 hisse): DUSUS gunlerinin AL adaylari islem basina +0,21, 2025–26 −0,03 — YATAY'dan
+ * (+0,56 / +0,23) zayif; yarim boyut YATAY'la ayni kural.
+ */
+export const BEAR_EXTRA_MULT = 0.5;
+
+/** Kapinin rejimi: pick damgasi, yoksa cagiranin verdigi tarama rejimi. `_regime` yalniz
+ *  'NEUTRAL' ise kullanilir (genislik rejiminde o ad yok; 'BEAR' iki siniflandiricida da var). */
+export function gateRegimeOf(pick = {}, regimeFallback = null) {
+  return pick._gateRegime || regimeFallback || (pick._regime === 'NEUTRAL' ? 'NEUTRAL' : null);
+}
 
 /** Toplam carpan bu araligin disina cikamaz. */
 export const MIN_MULT = 0;
@@ -56,17 +73,19 @@ export function convictionTierOf(pick = {}) {
  * @returns {number} 0..1.5 arasi carpan
  */
 export function applyConvictionSizing(current, pick = {}, regimeFallback = null) {
-  // Izle-only (DUSUS) → sifir: panelde gorunur ama pozisyon acilmaz.
+  // Izle-only (listeyi tamamlayan aday) → sifir: panelde gorunur ama pozisyon acilmaz.
   if (pick._watchOnly) return 0;
 
   const base = Number.isFinite(current) && current > 0 ? current : 1;
   const tierMult = TIER_MULT[convictionTierOf(pick)] ?? TIER_MULT.early;
 
-  // SAT sinyalleri YATAY cezasindan muaf — ceza AL beklentisi olcumunden geliyor.
-  const regime = pick._regime || regimeFallback;
-  const neutralMult = (pick.cls !== 'sell' && regime === 'NEUTRAL') ? NEUTRAL_EXTRA_MULT : 1;
+  // SAT sinyalleri rejim cezasindan muaf — ceza AL beklentisi olcumunden geliyor.
+  const gate = gateRegimeOf(pick, regimeFallback);
+  const regimeMult = pick.cls === 'sell' ? 1
+    : gate === 'NEUTRAL' ? NEUTRAL_EXTRA_MULT
+      : gate === 'BEAR' ? BEAR_EXTRA_MULT : 1;
 
-  const out = base * tierMult * neutralMult;
+  const out = base * tierMult * regimeMult;
   return Math.max(MIN_MULT, Math.min(MAX_MULT, Math.round(out * 1000) / 1000));
 }
 

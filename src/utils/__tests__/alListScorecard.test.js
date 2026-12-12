@@ -42,6 +42,19 @@ describe('selectAlList / recordAlList', () => {
     expect(days[0].settled).toBe(false);
   });
 
+  it('v31.66: kapinin rejimi ve tamamlayici bayragi kaydedilir (DUSUS AL alinir, tamamlayici izle)', () => {
+    const picks = [
+      { ...pick('BBB', 80), _gateRegime: 'BEAR', _counterRegime: true },
+      { ...pick('CCC', 60), _bestOfDay: true, _watchOnly: true, _fillerWatch: true, _gateRegime: 'BEAR' },
+    ];
+    const [d] = recordAlList([], detailOf(picks), EVENING);
+    expect(d.picks.map((p) => [p.symbol, p.watchOnly, p.gate, p.filler])).toEqual([
+      ['BBB', false, 'BEAR', false],
+      ['CCC', true, 'BEAR', true],
+    ]);
+    expect(alListToSettle([d], EVENING).length).toBeGreaterThan(0);
+  });
+
   it('seans ici tarama kaydedilmez; ayni dayanak gunu icin ilk liste kalir', () => {
     expect(recordAlList([], detailOf([pick('AAA', 70)]), MIDDAY)).toEqual([]);
     const first = recordAlList([], detailOf([pick('AAA', 70)]), EVENING);

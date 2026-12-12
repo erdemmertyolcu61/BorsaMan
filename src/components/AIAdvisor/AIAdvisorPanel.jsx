@@ -723,16 +723,12 @@ export function AIAdvisorDetailPanel({ advisor = {}, onAnalyze, scorecard = null
                     : 'Nokta atışı (skor ≥75) yok — gösterilenler daha düşük konviksiyon, küçük pozisyon.',
                 }
               : r === 'BEAR'
-                ? (() => {
-                    const cr = displayPicks.filter(p => p._counterRegime || p.cls === 'buy').length;
-                    return {
-                      fg: 'var(--red)',
-                      title: 'Düşüş rejimi — AL önerilmez',
-                      sub: cr > 0
-                        ? `Ölçüm: düşüş günlerinde AL adayları maliyet sonrası ≈0 getirdi (son iki yılda −%0,2). En güçlü ${cr} isim yalnız izlemek için gösteriliyor.`
-                        : 'Ölçüm: düşüş günlerinde AL adayları maliyet sonrası ≈0 getirdi (son iki yılda −%0,2). Yeni alım önerilmez.',
-                    };
-                  })()
+                ? {
+                    // v31.66: kullanici karari (12.12.2026) — duşuste de kapidan gecen AL alinir, yarim boyut
+                    fg: 'var(--red)',
+                    title: 'Düşüş rejimi — yalnız skor ≥58, yarım pozisyon',
+                    sub: 'En fazla 4 öneri, yarım pozisyon. Ölçüm (586 hisse): düşüş günlerinin AL adayları işlem başına +%0,2, 2025–26\'da ≈0 — üç rejimin en zayıfı.',
+                  }
                 : {
                     fg: 'var(--t1)',
                     title: "Yatay rejim — yalnız en güçlü setup'lar",
@@ -798,14 +794,14 @@ export function AIAdvisorDetailPanel({ advisor = {}, onAnalyze, scorecard = null
                   <span style={{ fontSize: 22 }}>{marketRegime?.regime === 'BEAR' ? '🐻' : '🚫'}</span>
                   <span style={{ color: marketRegime?.regime === 'BEAR' ? '#f87171' : '#fbbf24', fontWeight: 700, fontSize: 13 }}>
                     {marketRegime?.regime === 'BEAR'
-                      ? 'DÜŞÜŞ REJİMİ — bugün AL önerisi yok'
+                      ? 'DÜŞÜŞ REJİMİ — bugün skor ≥58 AL yok'
                       : marketRegime?.regime === 'NEUTRAL'
                         ? 'YATAY REJİM — sadece en güçlü setup\'lar gösterilir'
                         : 'Bugün kaliteli AL setup\'ı bulunamadı'}
                   </span>
                   <span style={{ fontSize: 11, color: '#a8b3c7', maxWidth: 480, lineHeight: 1.5 }}>
                     {marketRegime?.regime === 'BEAR'
-                      ? 'BIST100 düşüş trendinde. Ölçümde düşüş günlerinin AL adayları maliyet sonrası ≈0 getirdi (son iki yılda −%0,2); bu yüzden AL\'lar yalnız izlemek için gösterilir. Rejim dönünce alım önerileri geri gelir.'
+                      ? 'BIST100 düşüş trendinde. Düşüşte yalnız skor ≥58 olan AL\'lar gösterilir (en fazla 4, yarım pozisyon). Bugün o barı geçen yok.'
                       : marketRegime?.regime === 'NEUTRAL'
                         ? 'BIST100 yatay. Yatay piyasada yalnız skor ≥70 olan AL\'lar gösterilir (en fazla 4, yarım pozisyon). Bugün o barı geçen yok.'
                         : 'Tavan yapan hisseler ertesi gün ~%55-60 ihtimalle geri çekilir. Sistem BUGÜN tavan yapanları değil, YARIN tavan yapacakları arıyor.'}

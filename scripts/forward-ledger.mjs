@@ -48,6 +48,7 @@ export const START_BASIS = '2026-11-20';     // ilk dayanak gunu → ilk yargila
 export const PINNED_MODEL = '2026-11-22';
 const LOOKBACK = 252;
 const CLOSE_READY_MIN = 19 * 60;             // TRT: gun sonu bari bundan sonra kesin
+const BEAR_TAKEN_FROM = '2026-12-12';         // v31.66: bu dayanak gununden itibaren DUSUS AL'i alinir
 const isNum = Number.isFinite;
 const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : NaN);
 const sdv = (a) => { const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / Math.max(1, a.length - 1)); };
@@ -191,7 +192,10 @@ async function main() {
       let list;
       if (reg === 'BULL') list = shownOf(buys);
       else list = buys.filter((r) => r.sc >= (reg === 'BEAR' ? 58 : 70)).sort((a, b) => b.sc - a.sc).slice(0, 4).sort((a, b) => finalKey(b) - finalKey(a));
-      const al = list.slice(0, 3).map((r, i) => ({ rank: i + 1, symbol: r.symbol, sc: r2(r.sc), stop: r.stop, ref: r.ref, watchOnly: reg === 'BEAR', result: null }));
+      // v31.66 (kullanici karari 12.12.2026): DUSUS'te kapidan gecen AL alinir (yarim boyut — getiri
+      // yuzdesi boyuttan bagimsiz). Daha onceki dayanak gunleri eski kuralla (izle) kalir.
+      const bearWatch = reg === 'BEAR' && d < BEAR_TAKEN_FROM;
+      const al = list.slice(0, 3).map((r, i) => ({ rank: i + 1, symbol: r.symbol, sc: r2(r.sc), stop: r.stop, ref: r.ref, watchOnly: bearWatch, result: null }));
       L.days.push({
         basisDay: d, regime: reg, builtAt: new Date().toISOString(), universe: BARS.size,
         movers, moversBase: { symbols: eligible, result: null },

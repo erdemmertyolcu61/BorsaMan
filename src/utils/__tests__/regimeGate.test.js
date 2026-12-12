@@ -126,14 +126,17 @@ describe('regimeGate.applyRegimeGate', () => {
     expect(applyRegimeGate(null, 'BEAR')).toEqual([]);
   });
 
-  it('v31.13: BEAR buys are tagged _watchOnly (visible, not buy-now); NEUTRAL are not', () => {
+  it('v31.66: BEAR buys are tradeable (user decision 12.12.2026) and carry the gate regime for sizing', () => {
     const bear = applyRegimeGate(picks, 'BEAR');
     const bearBuys = bear.filter(p => p.cls === 'buy');
     expect(bearBuys.length).toBeGreaterThan(0);
-    expect(bearBuys.every(p => p._watchOnly === true)).toBe(true);
-    expect(bear.find(p => p.cls === 'sell')._watchOnly).toBeUndefined(); // sells stay actionable
+    expect(bearBuys.every(p => !p._watchOnly)).toBe(true);
+    expect(bearBuys.every(p => p._gateRegime === 'BEAR' && p._counterRegime)).toBe(true);
+    expect(bear.find(p => p.cls === 'sell')._gateRegime).toBeUndefined(); // sells untouched
     const neutral = applyRegimeGate(picks, 'NEUTRAL');
-    expect(neutral.filter(p => p.cls === 'buy').every(p => p._watchOnly)).toBe(false);
+    expect(neutral.filter(p => p.cls === 'buy').every(p => p._gateRegime === 'NEUTRAL' && !p._watchOnly)).toBe(true);
+    // BULL passes through untouched — no gate stamp, full size
+    expect(applyRegimeGate(picks, 'BULL').some(p => p._gateRegime)).toBe(false);
   });
 
   it('v31.28 defaults: NEUTRAL floor 70 / cap 4, BEAR floor 58 / cap 4', () => {
@@ -149,15 +152,15 @@ describe('regimeGate.applyRegimeGate', () => {
     expect(bear.filter(p => p.cls === 'buy')).toHaveLength(4);
   });
 
-  it('v31.28: NEUTRAL floor (70) is now STRICTER than BEAR (58) — deliberate', () => {
-    // Not a typo: BEAR buys are _watchOnly (shown, never opened), so a low floor
-    // there costs nothing. NEUTRAL buys ARE tradeable, and NEUTRAL is where the
-    // measured -1.98% net actually spends money — so that is where the floor bites.
+  it('NEUTRAL floor (70) stays stricter than BEAR (58)', () => {
+    // v31.28 set it when BEAR buys were watch-only. v31.66 (user, 12.12.2026) made BEAR buys
+    // tradeable at half size and kept the BEAR floor at 58: measured on 586 symbols the
+    // score floor does not rank candidates (YATAY >=70 was below the day's pool).
     const p = [{ symbol: 'M', cls: 'buy', score: 62 }]; // 58 <= 62 < 70
     expect(applyRegimeGate(p, 'NEUTRAL').map(x => x.symbol)).toEqual([]);   // cut in YATAY
     const bear = applyRegimeGate(p, 'BEAR');
-    expect(bear.map(x => x.symbol)).toEqual(['M']);                          // visible in DÜŞÜŞ
-    expect(bear[0]._watchOnly).toBe(true);                                   // but not tradeable
+    expect(bear.map(x => x.symbol)).toEqual(['M']);
+    expect(bear[0]._watchOnly).toBeUndefined();                              // tradeable since v31.66
   });
 
   it('counterRegimeFloor is the single source shared with displayPicks', () => {
@@ -218,10 +221,11 @@ describe('regimeGate.ensureBestOfDay', () => {
     expect(out[0]._watchOnly).toBeUndefined();
   });
 
-  it('v31.13: every candidate is _watchOnly in BEAR (not buy-now); the first is tradeable in NEUTRAL', () => {
+  it('every filler is _watchOnly in BEAR (they never passed the gate); the first is tradeable in NEUTRAL', () => {
     const bear = ensureBestOfDay([], [cand({ symbol: 'A' }), cand({ symbol: 'B' })], 'BEAR');
     expect(bear.every(p => p._bestOfDay && p._watchOnly)).toBe(true);
-    expect(bear.some(p => p._fillerWatch)).toBe(false);   // the reason is the regime
+    // v31.66: real BEAR buys are taken now, so a watch-only BEAR name is always a filler
+    expect(bear.every(p => p._fillerWatch)).toBe(true);
     const neutral = ensureBestOfDay([], [cand({ symbol: 'A' })], 'NEUTRAL');
     expect(neutral[0]._watchOnly).toBeUndefined();
   });

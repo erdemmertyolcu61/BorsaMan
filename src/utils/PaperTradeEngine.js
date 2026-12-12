@@ -268,9 +268,9 @@ export class PaperTradeEngine {
     const existingSymbols = new Set([...s.openTrades.map(t => t.symbol), ...pending.map(o => o.symbol)]);
     console.log('[PaperTrade] State: cash=', s.cash, '| openTrades=', s.openTrades.length, '| existingSymbols=', [...existingSymbols]);
 
-    // All buy-eligible picks not already held. v31.13: skip _watchOnly picks —
-    // in a DÜŞÜŞ regime buys are surfaced for awareness but are NOT tradeable longs
-    // (measured -3.4% / 18.8% WR), so auto-trade must not open positions on them.
+    // All buy-eligible picks not already held. Skip _watchOnly picks — since v31.66
+    // these are only the list fillers (ensureBestOfDay); DÜŞÜŞ buys that pass the gate
+    // are tradeable at half size (user decision 12.12.2026).
     // v31.38: a KAP trading measure on the stock itself (VBTS, halted order book,
     // missed coupon) keeps it out. The scan already drops these from the buy list;
     // this is the second layer for picks drawn from the raw results pool.

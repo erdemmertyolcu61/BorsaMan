@@ -43,6 +43,14 @@ export function regimeLabel(regime) {
   return regime === 'BULL' ? 'YUKSELIS' : regime === 'BEAR' ? 'DUSUS' : 'YATAY';
 }
 
+// v31.66 KULLANICI KARARI (12.12.2026, "Degistir"): DUSUS'te kapidan gecen AL'ler artik
+// ALINIR (izle-only degil), yarim boyutla (positionSizing.BEAR_EXTRA_MULT), taban 58, en fazla 4.
+// Gorulen kanit: 586 hisse, canli filtreden gecen 142.507 aday, islem basina net — DUSUS
+// gunleri 2022–26 +0,21, 2025–26 −0,03 (YUKSELIS +1,20 / +0,31, YATAY +0,56 / +0,23); cokuste
+// (29.08–10.11) DUSUS en az kaybeden (−1,31; YUKSELIS −2,78). Telefonda 08.12 listesi
+// (PGSUS / THYAO / TOASO, izle-only) ayni kuralla +%7,5…+%8,4 (acik). Listeyi tamamlayan
+// adaylar (ensureBestOfDay) DUSUS'te de izle kalir — onlar AL degil.
+//
 // v31.5 QUALITY FLOOR (relaxed from 65 at user request): outside YUKSELIS buys
 // must clear score>=58. Measured: YATAY -1.68% / 26% WR, DUSUS -3.36% / 18.8% WR.
 // v31.4 pinned this at 65 (flagged+ only) which left the panel almost empty in a
@@ -104,13 +112,11 @@ export function applyRegimeGate(picks, regime, neutralMaxBuys = 4, bearMaxBuys =
     .filter(p => p.cls === 'buy' && (p.score || 0) >= floor) // kalite tabani (rejim-özel)
     .sort((a, b) => (b.score || 0) - (a.score || 0))
     .slice(0, cap)
-    // v31.13: BEAR'da AL'lar GORUNUR ama "ALIM DEGIL" — olcum DUSUS'te AL beklentisi
-    // -3.36% / %18.8 WR. Kullanici gorunurluk istedi (her gun goster), ama duşen
-    // piyasada bunu tradeable buy gibi sunmak sermaye kaybettiriyor → _watchOnly.
-    .map(p => {
-      const tagged = p._counterRegime ? p : { ...p, _counterRegime: true };
-      return regime === 'BEAR' ? { ...tagged, _watchOnly: true } : tagged;
-    });
+    // v31.13–v31.65: BEAR'da AL'lar izle-only idi (eski olcum −%3,36, ileri bakisliydi).
+    // v31.66 (kullanici): alinir; `_gateRegime` boyut kuralina kapinin rejimini tasir
+    // (kartlardaki `_regime` genislik rejimidir — RANGE/VOLATILE — ve YATAY yarim boyutu
+    // o yuzden hic uygulanmiyordu).
+    .map(p => ({ ...p, _counterRegime: true, _gateRegime: regime }));
   return [...sells, ...buys];
 }
 
@@ -154,13 +160,13 @@ export function ensureBestOfDay(gatedPicks, candidates, regime, { minBuys = MIN_
   const tagged = chosen.map((r, i) => {
     // Eski tek garanti pick: AL hic yokken ilk aday, eski etiketlerle.
     const legacyGuarantee = buyCount === 0 && i === 0;
+    const watch = regime === 'BEAR' || !legacyGuarantee;
     return {
       ...r, _bestOfDay: true, _bestOfDayRank: buyCount + i + 1,
-      ...(regime !== 'BULL' ? { _counterRegime: true } : {}),
-      // v31.13: DUSUS'te garantili pick de ALIM DEGIL — izleme (olcum negatif).
-      ...(regime === 'BEAR' || !legacyGuarantee ? { _watchOnly: true } : {}),
-      // izleme sebebi rejim degil, tamamlayici aday olmasi (rozet metni buna gore)
-      ...(regime !== 'BEAR' && !legacyGuarantee ? { _fillerWatch: true } : {}),
+      ...(regime !== 'BULL' ? { _counterRegime: true, _gateRegime: regime } : {}),
+      // DUSUS'te garantili pick ALIM DEGIL (v31.13): kapidan gecen bir AL degil. v31.66'dan beri
+      // DUSUS'te gercek AL'ler alinir, bu yuzden izleme sebebi her rejimde "tamamlayici aday".
+      ...(watch ? { _watchOnly: true, _fillerWatch: true } : {}),
     };
   });
   // Gercek AL'lar onde kalir; hic yoksa adaylar listeyi acar (eski davranis).

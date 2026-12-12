@@ -122,12 +122,12 @@ export default function MobilePicksStrip({ advisor = {}, onAnalyze }) {
                   className={`m-advisor-chip ${isSell ? 'sell' : 'buy'}`}
                   onClick={() => onAnalyze?.(p.symbol)}
                   title={watchOnly
-                    ? ((p._regime || regime) === 'BEAR'
-                      ? 'İzle, alım değil: piyasa düşüş rejiminde. Ölçümde bu rejimde AL adayları maliyet sonrası ≈0 getirdi (son iki yılda −%0,2). Paper açmaz.'
-                      : 'İzle, alım değil: listeyi tamamlamak için gösterilir. Paper açmaz.')
+                    ? 'İzle, alım değil: listeyi tamamlamak için gösterilir. Paper açmaz.'
                     : bestOfDay
                     ? 'Günün en iyisi — rejim kapısı boş bıraktı, pre-pump havuzundan garanti pick (yüksek risk, küçük pozisyon)'
-                    : counter ? 'Rejime karşı AL — düşüş/yatay piyasada yüksek risk, küçük pozisyon' : undefined}
+                    : counter && p._gateRegime === 'BEAR'
+                      ? 'Düşüş rejiminde AL — alınır ama yarım pozisyonla (kullanıcı kararı 12.12). Ölçümde düşüş günlerinin AL adayları ≈0 getirdi.'
+                      : counter ? 'Rejime karşı AL — yatay piyasada küçük pozisyon' : undefined}
                 >
                   {p.symbol} ({(p.score || 0).toFixed(1)})
                 </button>
