@@ -139,6 +139,9 @@ export default function App() {
       convictionTier: pick.convictionTier
         || ((pick.score || 0) >= 75 ? 'sniper' : (pick.score || 0) >= 65 ? 'flagged' : 'early'),
       regime: pick._regime || advisor.marketSentiment?.regime || null,
+      // v31.67: AL kapisinin rejimi (XU100 trendi) — `regime` genislik rejimi olabilir. Canli-edge
+      // hucreleri ve DUSUS kararinin (12.12.2026) ileri olcumu bunu okur.
+      gateRegime: pick._gateRegime || null,
       liquidity: pick.liquidityScore || pick.liquidity,
       firedSignals: pick.firedSignals || [],
       mlConfidenceBoost: pick.mlConfidenceBoost,

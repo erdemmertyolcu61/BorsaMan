@@ -58,7 +58,7 @@ export const AL_LIST_EVIDENCE = Object.freeze({
   top3P5: -7.7,            // en kotu %5 islem
   poolAvgNet: 0.67,        // ayni gunlerin tum AL adaylari
   poolByYear: Object.freeze({ 2022: 3.83, 2025: 0.42, 2026: -0.21 }),
-  // v31.65: rejim kapisinin DUSUS dedigi gunlerin AL adaylari (kural bunlari almaz, izle-only).
+  // v31.65: rejim kapisinin DUSUS dedigi gunlerin AL adaylari (v31.66'ya kadar izle-only, sonra yarim boyut alinir).
   // Ayni satirlar, 12.12.2026: islem basina net, 2022-09 → 2026-11 ve 2025–26. YUKSELIS +1,20 / +0,31,
   // YATAY +0,56 / +0,23 — sira suruyor, fark dar. Cokus doneminde (29.08–10.11) DUSUS en az kaybetti (−1,31).
   bearAvgNet: 0.21,
@@ -273,6 +273,8 @@ function tally(picks) {
 /**
  * Ozet: ilk 3'ten ALINANLAR (kapanan kesin, acik anlik). `watch` = izle-only hisselerin sayisi,
  * `watchIf` = onlarin "alinsaydi" sonucu (v31.65) — ana sonuca karismaz.
+ * `bear` (v31.67) = alinanlarin rejim kapisi DUSUS dedigi gunlerdekiler — kullanicinin 12.12.2026
+ * kararinin (DUSUS'te yarim boyut al) ileri olcumu; ana sonucun bir alt kumesi.
  */
 export function summarizeAlList(days) {
   const taken = [], watched = [];
@@ -290,5 +292,7 @@ export function summarizeAlList(days) {
   const w = tally(watched);
   const watchIf = (w.closed || w.open || w.skipped) ? w : null;
   if (!main.closed && !main.open && !main.skipped && !watchIf) return null;
-  return { ...main, watch: watched.length, days: dayCount, watchIf };
+  const b = tally(taken.filter((p) => p.gate === 'BEAR'));
+  const bear = (b.closed || b.open || b.skipped) ? b : null;
+  return { ...main, watch: watched.length, days: dayCount, watchIf, bear };
 }

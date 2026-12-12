@@ -1949,13 +1949,14 @@ export function useAIAdvisor(portfolio) {
       // ── v29.2 REGIME BUY-GATE (early, on buyPicks) — pure applyRegimeGate ──
       // Olcum (v31.53, sinyal gunu rejimi): YUKSELIS +1,06 / YATAY +0,54 / DUSUS +0,14; son iki
       // yilda +0,20 / +0,03 / −0,19. (Nihai kapi asagida picks + finalPicks uzerinde; bu erken
-      // katman sektor-diversifikasyon gurultusunu azaltir.) YATAY taban 70, DUSUS 58 + izle-only.
+      // katman sektor-diversifikasyon gurultusunu azaltir.) YATAY taban 70, DUSUS 58; ikisinde de
+      // en fazla 4 AL ve yarim boyut (DUSUS v31.66'dan beri alinir — kullanici karari 12.12.2026).
       {
         const before = buyPicks.length;
         buyPicks = applyRegimeGate(buyPicks, marketRegime);
         if (before !== buyPicks.length) {
           pushLog({ type: 'warn', msg: marketRegime === 'BEAR'
-            ? `REJIM KAPISI (DUSUS): ${before} → ${buyPicks.length} AL, kalanlar yalniz izle (dusus gunlerinde AL adaylari maliyet sonrasi ≈0, son iki yil −0,19)`
+            ? `REJIM KAPISI (DUSUS): yalniz skor>=58, en fazla 4, yarim boyut — ${before} → ${buyPicks.length} AL (dusus gunlerinde AL adaylari islem basina +0,21, 2025–26 −0,03)`
             : `REJIM KAPISI (YATAY): yalniz skor>=70, en fazla 4 — ${before} → ${buyPicks.length} AL` });
         }
       }
@@ -3034,8 +3035,8 @@ export function useAIAdvisor(portfolio) {
       });
 
       // ── v29.2 REGIME BUY-GATE (panel/state picks) — pure applyRegimeGate ─────
-      // picks buy-odakli liste (setTopPicks → panel "AI FIRSATLAR"). BEAR'da
-      // AL'lar izle-only (gorunur, paper acmaz). NEUTRAL'da yalniz skor>=70, en fazla 4.
+      // picks buy-odakli liste (setTopPicks → panel "AI FIRSATLAR"). BEAR'da yalniz skor>=58,
+      // NEUTRAL'da skor>=70; ikisinde de en fazla 4 AL, yarim boyut (v31.66).
       // Ayrica asagida finalPicks (dispatch) ayni kapiden gecer.
       // ── v31.38 KAP ISLEM TEDBIRI — panel listesi ─────────────────────────────
       // buyPicks filtresi tedbirli hisseyi zaten eliyor; fallbackBuys / lastResort
@@ -3053,7 +3054,7 @@ export function useAIAdvisor(portfolio) {
         picks = applyRegimeGate(picks, marketRegime);
         if (before !== picks.length) {
           pushLog({ type: 'warn', msg: marketRegime === 'BEAR'
-            ? `REJIM KAPISI (DUSUS): ${before} → ${picks.length} oneri, AL'lar yalniz izle (dusus gunlerinde AL adaylari maliyet sonrasi ≈0, son iki yil −0,19)`
+            ? `REJIM KAPISI (DUSUS): yalniz skor>=58, en fazla 4 AL, yarim boyut — ${before} → ${picks.length} oneri`
             : `REJIM KAPISI (YATAY): yalniz skor>=70, en fazla 4 AL — ${before} → ${picks.length} oneri` });
         }
       }
@@ -3115,7 +3116,8 @@ export function useAIAdvisor(portfolio) {
               _earlyPick: p._earlyPick, _earlySignals: p._earlySignals, _earlyCount: p._earlyCount,
               _nearBreakoutPick: p._nearBreakoutPick, _nearBreakoutSignals: p._nearBreakoutSignals, _nearBreakoutCount: p._nearBreakoutCount,
               _bestOfDay: p._bestOfDay, // v31.6: ⭐ garantili gunluk pick (persist)
-              _watchOnly: p._watchOnly, // v31.13: DUSUS'te ALIM DEGIL — izleme (persist)
+              _watchOnly: p._watchOnly, // izleme, alim degil (v31.66'dan beri yalniz tamamlayici aday)
+              _counterRegime: p._counterRegime, _gateRegime: p._gateRegime, // v31.67: rozet + boyut kapinin rejimine bakar
               _bestOfDayRank: p._bestOfDayRank, _fillerWatch: p._fillerWatch, // v31.51: gunun 3 adayi
               rsOutperf: p.rsOutperf, rsScore: p.rsScore, rsLeading: p.rsLeading, rsLagging: p.rsLagging, // v31.9 RS
               // v31.24 gunluk top-10 yukselen potansiyeli (rozet + tooltip icin)
@@ -3322,6 +3324,11 @@ export function useAIAdvisor(portfolio) {
             r.convictionTier = r.cls === 'sell' ? 'sell' : s >= 75 ? 'sniper' : s >= 65 ? 'flagged' : 'early';
           }
           if (!r._regime) r._regime = marketRegime;
+          // v31.67: KAPININ rejimi her satirda. `_regime` kapidan gecen AL'lerde genislik rejimi
+          // (BULL / RANGE / VOLATILE / BEAR), digerlerinde kapi rejimi — sinyal kaydi, paper ve
+          // canli-edge hucreleri bu yuzden iki ayri etiketi karistiriyordu. Boyut, sinyal takibi,
+          // paper ve canli-edge `_gateRegime`'i okur.
+          if (!r._gateRegime) r._gateRegime = marketRegime;
           // v31.28: KONVIKSIYON-BAZLI BOYUT. Buraya kadar `_positionSizeMult`
           // yalniz rejim (regimeEngine.riskMult) x governor'du — ayni rejimde
           // score 82'lik sniper ile score 56'lik early AYNI buyuklukte

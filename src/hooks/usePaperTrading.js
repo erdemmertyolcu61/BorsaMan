@@ -27,6 +27,7 @@ import { parseSessionDate } from '../utils/liveSession.js';
 import { fetchDailyBarsMap } from '../utils/dailyBarsBatch.js';
 import { paperTrailCheck, rebuildPaperTrail, initTrailState } from '../utils/trailingStop.js';
 import { MAX_PLAN_BARS } from '../utils/planSimulation.js';
+import { sizeMultOf } from '../utils/positionSizing.js';
 
 // ── Konfigurasyon (Phase 9'da backtest sonuclari ile auto-tune edilecek) ──
 const STORAGE_KEY     = 'bist_paper_trading_v1';
@@ -182,9 +183,14 @@ export function usePaperTrading() {
       const target = pick.target || entry * 1.10;
       const stopPct = Math.max(0.005, Math.abs(entry - stop) / entry);
 
-      // Risk-based position sizing
-      const riskAmount  = prev.capital * (cfg.riskPerTrade || RISK_PER_TRADE);
-      const maxPosTL    = prev.capital * (cfg.maxPosPct || MAX_POS_PCT);
+      // Risk-based position sizing.
+      // v31.67: gosterilen lot onerisi ve ML paper ile ayni carpan (`sizeMultOf`: rejim × governor ×
+      // konviksiyon × kapi rejimi). Standart paper bunu hic okumuyordu — YATAY ve DUSUS yarim boyutu
+      // (kullanici karari 12.12.2026) burada uygulanmiyordu. 0 = acma (izle-only).
+      const sizeMult    = sizeMultOf(pick);
+      if (!(sizeMult > 0)) return prev;
+      const riskAmount  = prev.capital * (cfg.riskPerTrade || RISK_PER_TRADE) * sizeMult;
+      const maxPosTL    = prev.capital * (cfg.maxPosPct || MAX_POS_PCT) * sizeMult;
       const positionTL  = Math.min(maxPosTL, riskAmount / stopPct);
 
       if (positionTL < MIN_POS_TL) return prev;
@@ -209,6 +215,8 @@ export function usePaperTrading() {
         rr:         pick.rr || 0,
         _earlyPick: pick._earlyPick || false,
         recentPump: pick.recentPump || 0,
+        sizeMult,                              // v31.67: uygulanan boyut carpani
+        entryGate: pick._gateRegime || null,   // v31.67: AL kapisinin rejimi
         source:     pick._source || 'advisor',
         // Signal Attribution: trade acilirken hangi sinyaller ateslemisti?
         // Kapaninca bySignalType win-rate'ini guncellemek icin kullanilir.
@@ -367,8 +375,8 @@ export function usePaperTrading() {
       const existingSyms = new Set(stateRef.current.positions.map(p => p.symbol));
 
       // Advisor'in gosterdigi sirayi koru — ilk 5 buy pick'i sirayla al.
-      // v31.62: izle-only (DUSUS rejimi / tamamlayici aday) ve KAP islem tedbirli hisse ALINMAZ —
-      // eskiden yalniz cls bakiliyordu, dusus rejimindeki izle listesi de aliniyordu.
+      // v31.62: izle-only (tamamlayici aday; v31.66'ya kadar DUSUS rejimi de) ve KAP islem tedbirli
+      // hisse ALINMAZ — eskiden yalniz cls bakiliyordu, izle listesi de aliniyordu.
       const eligible = picks.filter(p => p && p.cls === 'buy' && p.symbol && !p._watchOnly && !p.kapRisk && !existingSyms.has(p.symbol));
       const topFive = eligible.slice(0, 5);
       console.log(`[PaperTrading] Auto-trading TOP 5 (advisor order):`,

@@ -55,6 +55,23 @@ describe('selectAlList / recordAlList', () => {
     expect(alListToSettle([d], EVENING).length).toBeGreaterThan(0);
   });
 
+  it('v31.67: dusus gunlerinde alinanlar ayri ozetlenir (ana sonucun alt kumesi)', () => {
+    const res = (net, status = 'closed') => ({ status, netPct: net, entryDay: '2026-12-14', sessions: 3 });
+    const days = [{
+      basisDay: '2026-12-11', settled: true, watchTracked: true, picks: [
+        { symbol: 'AAA', watchOnly: false, gate: 'BEAR', result: res(2) },
+        { symbol: 'BBB', watchOnly: false, gate: 'BULL', result: res(-1) },
+        { symbol: 'CCC', watchOnly: true, gate: 'BEAR', filler: true, result: res(5) },
+      ],
+    }];
+    const s = summarizeAlList(days);
+    expect(s.closed).toBe(2);
+    expect(s.bear).toMatchObject({ closed: 1, wins: 1, avgNet: 2 });
+    expect(s.watchIf).toMatchObject({ closed: 1, avgNet: 5 });
+    days[0].picks[0].gate = null;
+    expect(summarizeAlList(days).bear).toBeNull();
+  });
+
   it('seans ici tarama kaydedilmez; ayni dayanak gunu icin ilk liste kalir', () => {
     expect(recordAlList([], detailOf([pick('AAA', 70)]), MIDDAY)).toEqual([]);
     const first = recordAlList([], detailOf([pick('AAA', 70)]), EVENING);

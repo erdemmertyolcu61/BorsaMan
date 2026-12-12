@@ -84,7 +84,9 @@ export function computeLiveEdge(closedTrades = [], opts = {}) {
   }
 
   const tierOf = (t) => normTier(t.convictionTier ?? t.conviction_tier);
-  const regimeOf = (t) => normRegime(t.entryRegime ?? t.entry_regime ?? t.regime);
+  // v31.67: once AL kapisinin rejimi (aramada kullanilan anahtar). Eski kayitlarda yok → eski
+  // etiket (kapi ya da genislik rejimi, karisik; RANGE/VOLATILE → NEUTRAL).
+  const regimeOf = (t) => normRegime(t.entryGate ?? t.gateRegime ?? t.entryRegime ?? t.entry_regime ?? t.regime);
 
   const byTier = {};
   for (const tier of TIER_ORDER) byTier[tier] = reduceBucket(closed.filter(t => tierOf(t) === tier));
@@ -157,6 +159,7 @@ export function signalsToLiveEdgeTrades(signals) {
       || (score >= 75 ? 'sniper' : score >= 65 ? 'flagged' : 'early');
     out.push({
       convictionTier,
+      gateRegime: s.gateRegime || s._gateRegime || null,
       regime: s.regime || s._regime || null,
       pnlPct,
       closedAt: s.lastCheckedAt || (s.timestamp ? new Date(s.timestamp).getTime() : 0),

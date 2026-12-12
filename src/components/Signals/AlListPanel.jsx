@@ -208,6 +208,17 @@ export default function AlListPanel({ card, onAnalyze }) {
             )}
             {s.closed > 0 && <IndexCompareLine cmp={vsIndex} status={xu.status} fmt={(v) => signed(v, 2)} />}
             {s.closed < 30 && <div style={{ fontSize: 11.5, color: 'var(--t3)' }}>Henüz az veri — 30 kapanan işlemden önce bir şey söylemez.</div>}
+            {s.bear && (
+              <div style={{ marginTop: 6 }}>
+                {/* v31.67: kullanici karari (12.12.2026) — DUSUS'te yarim boyut al; ana sonucun alt kumesi */}
+                <div style={{ fontWeight: 600, color: 'var(--t1)' }}>Bunlardan düşüş günlerinde alınanlar (yarım boyut)</div>
+                <SummaryLines t={s.bear} />
+                {s.bear.skipped > 0 && <div style={{ color: 'var(--t3)' }}>{s.bear.skipped} hisse açılışı stop'un altında olduğu için alınmadı</div>}
+                <div style={{ fontSize: 11.5, color: 'var(--t3)' }}>
+                  Geçmişte düşüş günlerinin AL adayları işlem başına {signed(EV.bearAvgNet, 2)}, 2025–26'da {signed(EV.bearRecentAvgNet, 2)}.
+                </div>
+              </div>
+            )}
             {w && (
               <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
                 <div style={{ fontWeight: 600, color: 'var(--t1)' }}>İzle listesindekiler alınsaydı</div>

@@ -56,7 +56,7 @@ const MIN_ENTRY_TL = 3_000;       // minimum position size
 const PENDING_KEY = 'bist_paper_ml_pending_v1';
 const PENDING_PICK_FIELDS = ['symbol', 'stop', 'target', 't1', 'liquidity', '_positionSizeMult',
   'mlConfidenceBoost', 'mlBestRule', 'mlMatchedCount', 'confidence', 'grade', 'tier', 'convictionTier',
-  'convictionLabel', 'score', 'rr', 'sector', 'firedSignals', 'atrPct', 'rsi', 'regime', '_regime', 'kapRisk'];
+  'convictionLabel', 'score', 'rr', 'sector', 'firedSignals', 'atrPct', 'rsi', 'regime', '_regime', '_gateRegime', 'kapRisk'];
 
 function loadPending() {
   try { const v = JSON.parse(localStorage.getItem(PENDING_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
@@ -460,6 +460,7 @@ export class PaperTradeEngine {
       entryAtrPct:  pick.atrPct || null,
       entryRsi:     pick.rsi || null,
       entryRegime:  typeof pick.regime === 'string' ? pick.regime : (pick.regime?.regime || pick._regime || null),
+      entryGate:    pick._gateRegime || null,   // v31.67: AL kapisinin rejimi (canli-edge anahtari)
       positionMult: posMult,
       stopSource,
       notes:        (pick.mlMatchedCount || 0) > 0

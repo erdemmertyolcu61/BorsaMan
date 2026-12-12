@@ -1672,7 +1672,7 @@ export function calcPosition(accountSize, riskPct = 2, entry, stop, options = {}
   // regimeMult: regime risk multiplier × governor kill-switch (pick._positionSizeMult).
   // Applied LAST so Kelly/confidence/grade logic stays comparable across regimes.
   // v31.28: ACIK SIFIR ile GECERSIZ ayrilir. positionSizing.applyConvictionSizing
-  // izle-only (DUSUS) pick'lere 0 doner — "pozisyon ACMA" demek. Eski guard
+  // izle-only pick'lere 0 doner — "pozisyon ACMA" demek. Eski guard
   // `> 0 ? x : 1` oldugu icin 0'i gecersiz sayip TAM boyuta ceviriyordu, yani
   // niyetin tam tersini yapardi. undefined/negatif hala 1'e duser.
   const regimeMult = options.regimeMult === 0 ? 0

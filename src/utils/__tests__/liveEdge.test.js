@@ -211,3 +211,26 @@ describe('signalsToLiveEdgeTrades — v31.35: same return source as calibration'
     expect(signalsToLiveEdgeTrades([sig({ status: 'active' })])).toHaveLength(0);
   });
 });
+
+describe('v31.67 gate regime key', () => {
+  it('buckets by the AL gate regime when the record has it (breadth label is only a fallback)', () => {
+    // Gated buys carried the breadth regime in entryRegime/regime while the lookup uses the gate
+    // regime — a gate-BEAR day with breadth BULL landed in the BULL cell.
+    const trades = Array.from({ length: MIN_SAMPLE }, () => t({ entryRegime: 'BULL', entryGate: 'BEAR', pnl_pct: -2 }));
+    const e = computeLiveEdge(trades);
+    expect(getLiveEdgeStat(e, 'sniper', 'BEAR')?.n).toBe(MIN_SAMPLE);
+    expect(getLiveEdgeStat(e, 'sniper', 'BULL')).toBeNull();
+    // legacy records without a gate keep the old label (RANGE → NEUTRAL)
+    const legacy = computeLiveEdge(Array.from({ length: MIN_SAMPLE }, () => t({ entryRegime: 'RANGE' })));
+    expect(getLiveEdgeStat(legacy, 'sniper', 'NEUTRAL')?.n).toBe(MIN_SAMPLE);
+  });
+
+  it('signal-tracker trades carry the recorded gate regime', () => {
+    const closedSig = { cls: 'buy', status: 'closed', score: 80, regime: 'BULL', gateRegime: 'BEAR', perf: { d5: 2 } };
+    const out = signalsToLiveEdgeTrades([closedSig]);
+    expect(out).toHaveLength(1);
+    expect(out[0].gateRegime).toBe('BEAR');
+    const e = computeLiveEdge(out);
+    expect(e.cells[0].regime).toBe('BEAR');
+  });
+});

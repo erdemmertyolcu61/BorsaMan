@@ -276,15 +276,16 @@ async function main() {
   console.log(`  DURUM: ${verdictText(v, dayNets.length)}`);
 
   console.log('\n── AL LISTESI (ilk 3: acilista al, stop alti acilis alinmaz, yalniz trailing, en fazla 30 seans; %0,3 maliyet) ──');
-  const alClosed = [], alOpen = [], poolClosed = [];
+  const alClosed = [], alOpen = [], poolClosed = [], bearClosed = [], bearOpen = [];
   let alSkip = 0, alWatch = 0;
   for (const d of L.days) {
     for (const p of d.al) {
       if (p.watchOnly) { alWatch++; continue; }
       if (!p.result) continue;
+      const bear = d.regime === 'BEAR';
       if (p.result.status === 'skipped') alSkip++;
-      else if (p.result.status === 'closed') alClosed.push(p.result.netPct);
-      else alOpen.push(p.result.netPct);
+      else if (p.result.status === 'closed') { alClosed.push(p.result.netPct); if (bear) bearClosed.push(p.result.netPct); }
+      else { alOpen.push(p.result.netPct); if (bear) bearOpen.push(p.result.netPct); }
     }
     for (const p of d.alPool) if (p.result?.status === 'closed') poolClosed.push(p.result.netPct);
   }
@@ -295,6 +296,8 @@ async function main() {
   }
   console.log(`TOPLAM: kapanan ${alClosed.length} islem, ort ${f2(mean(alClosed))}, kârli ${alClosed.filter((x) => x > 0).length} · suren ${alOpen.length} (su an ort ${f2(mean(alOpen))}) · stop alti acilis ${alSkip} · izle ${alWatch}`);
   console.log(`  tum AL adaylari ayni kuralla (kapananlar): ${poolClosed.length} islem, ort ${f2(mean(poolClosed))} · gecmis (2022–2026): ilk 3 +0,46, tum adaylar +0,67`);
+  // v31.66–67: kullanici karari (12.12.2026) — DUSUS gunlerinin AL'i yarim boyutla alinir; ayri izlenir.
+  console.log(`  DUSUS gunlerinde alinanlar (${BEAR_TAKEN_FROM.slice(8, 10)}.${BEAR_TAKEN_FROM.slice(5, 7)}'den beri): kapanan ${bearClosed.length}, ort ${f2(mean(bearClosed))}, kârli ${bearClosed.filter((x) => x > 0).length} · suren ${bearOpen.length} (su an ort ${f2(mean(bearOpen))}) · gecmis: +0,21, 2025–26 −0,03`);
 
   const last = L.days[L.days.length - 1];
   if (last && !last.movers.some((m) => m.result)) {
