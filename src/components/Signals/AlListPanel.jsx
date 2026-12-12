@@ -23,15 +23,33 @@ const pctTxt = (v) => String(v).replace('.', ',');
 
 function outcomeText(p) {
   const res = p.result;
-  if (p.watchOnly) return { text: 'izle listesinde — alınmadı', color: 'var(--t3)' };
-  if (!res) return { text: 'bekliyor', color: 'var(--t3)' };
-  if (res.status === 'skipped') return { text: `açılış ${price(res.entry)} stop'un (${price(res.stop)}) altında — alınmadı`, color: 'var(--t3)' };
+  // v31.65: izle-only hisse alinmaz ama ayni kuralla "alinsaydi" sonucu yazilir (ana sonuca karismaz)
+  const pre = p.watchOnly ? 'izle, alınsaydı: ' : '';
+  if (!res) return { text: p.watchOnly ? 'izle listesinde — alınmadı' : 'bekliyor', color: 'var(--t3)' };
+  if (res.status === 'skipped') return { text: `${pre}açılış ${price(res.entry)} stop'un (${price(res.stop)}) altında — alınmazdı`, color: 'var(--t3)' };
   const approx = res.approxEntry ? ' · açılış yaklaşık' : '';
   if (res.status === 'open') {
-    return { text: `giriş ${price(res.entry)} · şu an stop ${price(res.stopNow)} · ${res.sessions}. seans ${signed(res.netPct)}${approx}`, color: tone(res.netPct) };
+    return { text: `${pre}giriş ${price(res.entry)} · şu an stop ${price(res.stopNow)} · ${res.sessions}. seans ${signed(res.netPct)}${approx}`, color: tone(res.netPct) };
   }
   const why = res.exitReason === 'stop' ? 'stop' : `${R.maxSessions} seans doldu`;
-  return { text: `giriş ${price(res.entry)} → çıkış ${price(res.exitPrice)} (${dayTxt(res.lastDay)}, ${why}) · ${signed(res.netPct)}${approx}`, color: tone(res.netPct) };
+  return { text: `${pre}giriş ${price(res.entry)} → çıkış ${price(res.exitPrice)} (${dayTxt(res.lastDay)}, ${why}) · ${signed(res.netPct)}${approx}`, color: tone(res.netPct) };
+}
+
+/** Ozet satiri: n kapanan · k karli · ortalama; acik olanlar ayri (kesin degil). */
+function SummaryLines({ t, verb = 'işlem' }) {
+  return (
+    <>
+      {t.closed > 0 ? (
+        <div>
+          {t.closed} kapanan {verb} · {t.wins} kârlı · işlem başına ortalama{' '}
+          <b style={{ color: tone(t.avgNet) }}>{signed(t.avgNet, 2)}</b>
+        </div>
+      ) : <div>Henüz kapanan {verb} yok.</div>}
+      {t.open > 0 && (
+        <div>{t.open} {verb} sürüyor · şu an ortalama <span style={{ color: tone(t.avgOpen) }}>{signed(t.avgOpen, 2)}</span> (kesin değil)</div>
+      )}
+    </>
+  );
 }
 
 /** v31.62: kullanıcı "giriş çıkış fiyatlarını yaz" — kuralın seviyeleri. Giriş açılışta olduğu için
@@ -60,6 +78,8 @@ export default function AlListPanel({ card, onAnalyze }) {
   const xu = useIndexBars();
   const cardDays = card?.days;
   const vsIndex = useMemo(() => (xu.bars ? compareToIndex(alListIndexTrades(cardDays), xu.bars) : null), [cardDays, xu.bars]);
+  const watchVsIndex = useMemo(() => (xu.bars ? compareToIndex(alListIndexTrades(cardDays, { watch: true }), xu.bars) : null), [cardDays, xu.bars]);
+  const w = s?.watchIf || null;
 
   return (
     <div style={{ margin: '12px 12px 0', padding: 14, background: 'var(--bg2)', border: '1px solid var(--border)', borderRadius: 10 }}>
@@ -102,8 +122,11 @@ export default function AlListPanel({ card, onAnalyze }) {
                     <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--yellow)', whiteSpace: 'nowrap' }}>izle, alım değil</span>
                   )}
                 </div>
-                {lv && !p.watchOnly && (
+                {lv && (
                   <div style={{ marginTop: 6, fontSize: 12, color: 'var(--t2)', lineHeight: 1.6, fontVariantNumeric: 'tabular-nums' }}>
+                    {p.watchOnly && (
+                      <div style={{ color: 'var(--t3)' }}>Kural bunu almaz. Aynı kuralla alınsaydı:</div>
+                    )}
                     <div>
                       Giriş: {lv.entered
                         ? <><b style={{ color: 'var(--t1)' }}>{price(r.entry)}</b> ({dayTxt(r.entryDay)} açılışı)</>
@@ -119,7 +142,7 @@ export default function AlListPanel({ card, onAnalyze }) {
                       <div>Çıkış <b style={{ color: 'var(--t1)' }}>{price(r.exitPrice)}</b> ({dayTxt(r.lastDay)}, {r.exitReason === 'stop' ? 'stop' : `${R.maxSessions} seans doldu`}) · <span style={{ color: tone(r.netPct) }}>{signed(r.netPct)}</span></div>
                     )}
                     {r?.status === 'skipped' && (
-                      <div style={{ color: 'var(--t3)' }}>Açılış {price(r.entry)} stop'un altındaydı — alınmadı.</div>
+                      <div style={{ color: 'var(--t3)' }}>Açılış {price(r.entry)} stop'un altındaydı — {p.watchOnly ? 'alınmazdı' : 'alınmadı'}.</div>
                     )}
                   </div>
                 )}
@@ -164,23 +187,30 @@ export default function AlListPanel({ card, onAnalyze }) {
         <div style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--t1)' }}>Bu telefondaki sonuçlar (ilk {R.topN})</div>
         {s ? (
           <div style={{ fontSize: 12.5, color: 'var(--t2)', marginTop: 3, lineHeight: 1.6, fontVariantNumeric: 'tabular-nums' }}>
-            {s.closed > 0 ? (
-              <div>
-                {s.closed} kapanan işlem · {s.wins} kârlı · işlem başına ortalama{' '}
-                <b style={{ color: tone(s.avgNet) }}>{signed(s.avgNet, 2)}</b>
-              </div>
-            ) : <div>Henüz kapanan işlem yok.</div>}
-            {s.open > 0 && (
-              <div>{s.open} işlem sürüyor · şu an ortalama <span style={{ color: tone(s.avgOpen) }}>{signed(s.avgOpen, 2)}</span> (kesin değil)</div>
-            )}
+            <SummaryLines t={s} />
             {(s.skipped > 0 || s.watch > 0) && (
               <div style={{ color: 'var(--t3)' }}>
                 {[s.skipped > 0 ? `${s.skipped} hisse açılış stop'un altında olduğu için alınmadı` : null,
-                  s.watch > 0 ? `${s.watch} hisse izle listesindeydi` : null].filter(Boolean).join(' · ')}
+                  s.watch > 0 ? `${s.watch} hisse izle listesindeydi (alınmadı)` : null].filter(Boolean).join(' · ')}
               </div>
             )}
             {s.closed > 0 && <IndexCompareLine cmp={vsIndex} status={xu.status} fmt={(v) => signed(v, 2)} />}
             {s.closed < 30 && <div style={{ fontSize: 11.5, color: 'var(--t3)' }}>Henüz az veri — 30 kapanan işlemden önce bir şey söylemez.</div>}
+            {w && (
+              <div style={{ marginTop: 8, paddingTop: 8, borderTop: '1px solid var(--border)' }}>
+                <div style={{ fontWeight: 600, color: 'var(--t1)' }}>İzle listesindekiler alınsaydı</div>
+                <div style={{ fontSize: 11.5, color: 'var(--t3)' }}>
+                  Kural bunları almaz (çoğu, rejim kapısı düşüş dediği gün). Aynı kuralla ölçülür; yukarıdaki sonuca karışmaz.
+                </div>
+                <SummaryLines t={w} />
+                {w.skipped > 0 && <div style={{ color: 'var(--t3)' }}>{w.skipped} hisse açılışı stop'un altında olduğu için alınmazdı</div>}
+                {w.closed > 0 && <IndexCompareLine cmp={watchVsIndex} status={xu.status} fmt={(v) => signed(v, 2)} />}
+                <div style={{ fontSize: 11.5, color: 'var(--t3)' }}>
+                  Geçmişte düşüş günlerinin AL adayları işlem başına {signed(EV.bearAvgNet, 2)} (son iki yılda {signed(EV.bearRecentAvgNet, 2)}) getirdi;
+                  {' '}almama kararı buna dayanıyor. Bu satır o kararın ileri ölçümü — 30 kapanan işlemden önce bir şey söylemez.
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div style={{ fontSize: 12, color: 'var(--t3)', marginTop: 3, lineHeight: 1.5 }}>
@@ -195,9 +225,11 @@ export default function AlListPanel({ card, onAnalyze }) {
         )}
         {showDays && settledDays.map((d) => {
           const entryDay = d.picks.find((p) => p.result?.entryDay)?.result?.entryDay || '';
+          const watchDay = d.picks.every((p) => p.watchOnly);
+          const head = !entryDay ? 'Bekleyen' : watchDay ? `${dayTxt(entryDay)} açılışı — izle listesi, alınmadı` : `${dayTxt(entryDay)} açılışında alınan`;
           return (
             <div key={d.basisDay} style={{ marginTop: 6, fontSize: 12, lineHeight: 1.6 }}>
-              <div style={{ color: 'var(--t3)' }}>{entryDay ? `${dayTxt(entryDay)} açılışında alınan` : 'Bekleyen'} ({dayTxt(d.basisDay)} listesi)</div>
+              <div style={{ color: 'var(--t3)' }}>{head} ({dayTxt(d.basisDay)} listesi)</div>
               {d.picks.map((p) => {
                 const o = outcomeText(p);
                 return (

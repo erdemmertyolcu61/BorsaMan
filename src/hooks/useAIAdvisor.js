@@ -17,7 +17,7 @@ import {
 import { isForeignFlowScoringEnabled, isFundamentalGateEnabled } from '../utils/dataLayerPolicy.js';
 import { createSourceHealth, formatSilentWarning } from '../utils/sourceHealth.js';
 import { isUnsafeForTomorrow, calcContinuationProbability } from '../utils/pumpGuard.js';
-import { mergeLiveQuote } from '../utils/liveSession.js';
+import { mergeLiveQuote, dataDayBehind } from '../utils/liveSession.js';
 import { buildScanUniverse } from '../utils/scanUniverse.js';
 import { istanbulDayKey } from '../utils/signalPerfHistory.js';
 import { forecastFromScanBars, rankMovers } from '../utils/nextSession.js';
@@ -1276,6 +1276,8 @@ export function useAIAdvisor(portfolio) {
           .sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? 1 : -1))[0]?.[0] || null;
         const lagging = sessionDay ? results.filter(r => r?._sessionDay && r._sessionDay < sessionDay) : [];
         for (const r of lagging) r._staleSession = true;
+        // v31.65: verinin cogunlugu son seansin gerisindeyse (10.12.2026 sabahi olculdu) ekrana yaz
+        const dayCheck = dataDayBehind(sessionDay, Date.now());
         const cov = {
           scanned: scannedSet.size,
           total: symbols.length,
@@ -1284,11 +1286,20 @@ export function useAIAdvisor(portfolio) {
           dropped: universeReport?.dropped || [],
           verified: universeReport?.verified === true,
           sessionDay,
+          expectedDay: dayCheck.expected || null,
+          dataBehind: dayCheck.behind,
           laggingDay: lagging.map(r => r.symbol).slice(0, 60),
           at: Date.now(),
         };
         setCoverage(cov);
         try { localStorage.setItem('bist_scan_coverage', JSON.stringify(cov)); } catch { /* kota — kritik degil */ }
+        if (dayCheck.behind) {
+          pushLog({
+            type: 'warn',
+            msg: `Veri bir seans geride: hisselerin çoğunun son verisi ${sessionDay}, son seans ${dayCheck.expected} `
+              + '— kaynak o günü henüz yayınlamamış (resmi tatilse doğal). Liste eski kapanışa göre kuruldu.',
+          });
+        }
         if (lagging.length) {
           pushLog({
             type: 'warn',

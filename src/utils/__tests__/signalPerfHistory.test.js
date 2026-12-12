@@ -4,8 +4,9 @@ import {
   istanbulDayKey, normalizeDailyPerf, lastSettledTradingDay,
   maxDrawdownPct, maxRunupPct, consistencyRatio, pathQuality, scoreSignalPath,
   aggregatePathQuality, derivePerfCheckpoints, selectBackfillTargets,
-  perfCheckpoint, realizedReturn,
+  perfCheckpoint, realizedReturn, planStillOpen, PLAN_TRACK_DAYS,
 } from '../signalPerfHistory.js';
+import { MAX_PLAN_BARS } from '../planSimulation.js';
 
 describe('appendDailyPerf', () => {
   it('appends a new day point', () => {
@@ -270,6 +271,20 @@ describe('selectBackfillTargets (v31.22)', () => {
 
   it('excludes a signal past the tracking window', () => {
     expect(selectBackfillTargets([sig({ id: 1, timestamp: ago(40) })], NOW).targets).toEqual([]);
+  });
+
+  it('v31.65: plani bitmemis sinyal 30 seans boyunca izlenir (30 takvim gununde donmaz)', () => {
+    const open = sig({ id: 1, status: 'closed', timestamp: ago(40), planReturn: 9.1, planExitReason: 'timeout', planBarsHeld: 27 });
+    expect(selectBackfillTargets([open], NOW).targets.map(t => t.id)).toEqual([1]);
+    expect(selectBackfillTargets([{ ...open, timestamp: ago(PLAN_TRACK_DAYS + 1) }], NOW).targets).toEqual([]);
+    // stop'la ya da 30 seansla biten plan eski pencereyle
+    expect(selectBackfillTargets([{ ...open, planExitReason: 'stop' }], NOW).targets).toEqual([]);
+    expect(selectBackfillTargets([{ ...open, planBarsHeld: MAX_PLAN_BARS }], NOW).targets).toEqual([]);
+    expect(planStillOpen({ planReturn: 1, planExitReason: 'timeout', planBarsHeld: MAX_PLAN_BARS - 1 })).toBe(true);
+    expect(planStillOpen({ planReturn: 1, planExitReason: 'timeout', planBarsHeld: MAX_PLAN_BARS })).toBe(false);
+    expect(planStillOpen({})).toBe(false);
+    // 30 seans + tatil payi: pencere en az 42 takvim gunu
+    expect(PLAN_TRACK_DAYS).toBeGreaterThanOrEqual(Math.ceil(MAX_PLAN_BARS * 7 / 5));
   });
 
   it('excludes an already-settled signal and one at the try cap', () => {

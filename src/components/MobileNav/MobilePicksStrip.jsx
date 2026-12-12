@@ -62,6 +62,11 @@ export default function MobilePicksStrip({ advisor = {}, onAnalyze }) {
               </>
             )}
             {/* v31.40: tarama kapsami + verinin ait oldugu oturum gunu */}
+            {advisor.coverage?.dataBehind === true && (
+              <span className="m-advisor-count yellow" title={`Son seans ${advisor.coverage.expectedDay || '?'} — kaynak henüz yayınlamamış (resmi tatilse doğal)`}>
+                veri {String(advisor.coverage.sessionDay || '').slice(8, 10)}.{String(advisor.coverage.sessionDay || '').slice(5, 7)} · geride
+              </span>
+            )}
             {advisor.coverage?.total > 0 && (
               <span
                 className="m-advisor-count"

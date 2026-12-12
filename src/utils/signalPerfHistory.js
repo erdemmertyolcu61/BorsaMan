@@ -327,6 +327,16 @@ export function derivePerfCheckpoints(dailyPerf) {
   return { d1: at(1), d3: at(3), d5: at(5), d7: at(7) };
 }
 
+/** 30 seans + resmi tatiller icin pay (takvim gunu). */
+export const PLAN_TRACK_DAYS = 50;
+const PLAN_MAX_SESSIONS = 30; // planSimulation.MAX_PLAN_BARS (dongusel import olmasin diye sabit; testi esitligi kilitler)
+
+/** Kuralin (yalniz trailing, en fazla 30 seans) sonucu henuz kesin degil mi? */
+export function planStillOpen(s) {
+  return Number.isFinite(s?.planReturn) && s.planExitReason !== 'stop'
+    && !(Number.isFinite(s.planBarsHeld) && s.planBarsHeld >= PLAN_MAX_SESSIONS);
+}
+
 /**
  * Pick which signals need a close-based fill, and which SYMBOLS to fetch.
  * The window is "30 days from entry", NOT status — so a signal stopped out on
@@ -334,7 +344,7 @@ export function derivePerfCheckpoints(dailyPerf) {
  * Symbols are de-duped: one fetch serves every signal on that symbol.
  */
 export function selectBackfillTargets(signals, now = Date.now(), opts = {}) {
-  const { limit = 8, maxTries = 3, trackDays = 30 } = opts;
+  const { limit = 8, maxTries = 3, trackDays = 30, planTrackDays = PLAN_TRACK_DAYS } = opts;
   const settled = lastSettledTradingDay(now);
   const eligible = (Array.isArray(signals) ? signals : []).filter(s => {
     if (!s || !s.symbol) return false;
@@ -342,7 +352,11 @@ export function selectBackfillTargets(signals, now = Date.now(), opts = {}) {
     if (!(entry > 0)) return false;
     const t = new Date(s.timestamp).getTime();
     if (!Number.isFinite(t)) return false;
-    if ((now - t) / 86400000 > trackDays) return false;
+    // v31.65: kural 30 SEANSA kadar tutar (~42 takvim gunu). 30 takvim gununde kesilen izleme,
+    // trailing'le uzun suren (cogu kez en karli) islemleri "acik" diye dondururdu — guvenilirlik
+    // onlari hic kapanmis saymazdi. Plan bitmediyse izleme seans penceresi kadar surer.
+    const limitDays = planStillOpen(s) ? Math.max(trackDays, planTrackDays) : trackDays;
+    if ((now - t) / 86400000 > limitDays) return false;
     if ((s.dailyPerfTries || 0) >= maxTries) return false;
     return (s.dailyPerfSettledThrough || '') < settled;
   });

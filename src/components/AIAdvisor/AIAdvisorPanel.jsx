@@ -67,7 +67,8 @@ function CoveragePill({ coverage }) {
   if (!coverage || !(coverage.total > 0)) return null;
   const ratio = coverage.scanned / coverage.total;
   const lagging = coverage.laggingDay?.length || 0;
-  const color = ratio >= 0.98 && !lagging ? 'var(--green)' : ratio >= 0.9 ? 'var(--yellow)' : 'var(--red)';
+  const behind = coverage.dataBehind === true;
+  const color = ratio >= 0.98 && !lagging && !behind ? 'var(--green)' : ratio >= 0.9 ? 'var(--yellow)' : 'var(--red)';
   const fmtDay = (k) => (k ? `${k.slice(8, 10)}.${k.slice(5, 7)}` : '?');
   const title = [
     `Taranan: ${coverage.scanned}/${coverage.total} hisse`,
@@ -77,6 +78,7 @@ function CoveragePill({ coverage }) {
     coverage.added?.length ? `Yeni: ${coverage.added.slice(0, 20).join(', ')}` : '',
     coverage.dropped?.length ? `Çıkarılan: ${coverage.dropped.slice(0, 20).join(', ')}` : '',
     `Veri günü: ${fmtDay(coverage.sessionDay)}`,
+    behind ? `Veri bir seans geride: son seans ${fmtDay(coverage.expectedDay)} — kaynak henüz yayınlamamış (resmi tatilse doğal)` : '',
     lagging ? `Günü geride kalan (${lagging}): ${coverage.laggingDay.slice(0, 20).join(', ')}` : '',
     coverage.missing?.length ? `Veri vermeyen (${coverage.missing.length}): ${coverage.missing.slice(0, 20).join(', ')}` : '',
   ].filter(Boolean).join('\n');
@@ -84,7 +86,7 @@ function CoveragePill({ coverage }) {
     <div title={title} style={{ display: 'flex', alignItems: 'center', gap: 4, borderLeft: '1px solid var(--border)', paddingLeft: 10, cursor: 'help' }}>
       <span style={{ fontSize: 10, color: 'var(--t3)' }}>Kapsama:</span>
       <span style={{ fontSize: 10, fontWeight: 600, color }}>{coverage.scanned}/{coverage.total}</span>
-      <span style={{ fontSize: 9, color: 'var(--t3)' }}>{fmtDay(coverage.sessionDay)}</span>
+      <span style={{ fontSize: 9, color: behind ? 'var(--yellow)' : 'var(--t3)' }}>{fmtDay(coverage.sessionDay)}{behind ? ' · geride' : ''}</span>
     </div>
   );
 }

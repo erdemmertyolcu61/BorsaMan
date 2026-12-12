@@ -79,6 +79,20 @@ export function latestSessionDayKey(now = Date.now()) {
 }
 
 /**
+ * v31.65: taramanin veri gunu (sonuclarin cogunlugunun oturum gunu) su ana kadar baslamis son
+ * islem gununun GERISINDE mi? Olculdu 10.12.2026 08:56 (acilis oncesi): hisselerin cogunun son bari
+ * 08.12'ydi, 09.12 seansi barlarda yoktu ve fiyat listesi yeni gune donmus oldugu icin (OHLC bos)
+ * eksik gun eklenemedi — AL listesi ve hareket listesi bir seans eski veriyle kuruldu, sessizce.
+ * Resmi tatiller modellenmez: tatilden sonraki ilk sabah yanlis uyari verebilir (metin bunu soyler).
+ * @returns {{behind:boolean, expected:string}}
+ */
+export function dataDayBehind(sessionDay, now = Date.now()) {
+  const expected = latestSessionDayKey(now);
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(String(sessionDay || ''));
+  return { behind: !!(ok && expected && sessionDay < expected), expected };
+}
+
+/**
  * Canli fiyatin hangi OTURUMA ait oldugunu bul.
  * @returns {{sessionKey: string, basis: 'session_date'|'prev_close'|'unknown'}}
  */

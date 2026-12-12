@@ -15,6 +15,11 @@
 // Kayit: yalniz SEANS DISI taramalar (aksam kapanis taramasi, hafta sonu, acilis oncesi) —
 // liste kapanmis barlardan kurulur, dayanak gunu icin ilk liste kalir. Seans icinde kurulan
 // liste ertesi acilista alinacak listeyle ayni olmayabilir; olculmez.
+//
+// IZLE-ONLY (v31.65): kural izle isaretli hisseyi ALMAZ (rejim kapisi DUSUS ya da listeyi
+// tamamlayan aday). Kullanici (12.12.2026): "PGSUS, TOASO, THYAO onerdi ama giris cikis yerleri
+// yoktu". Artik ayni kuralla "alinsaydi" sonucu da yazilir ve AYRI ozetlenir — alinan islemlerin
+// sonucuna karismaz; DUSUS'te almama kararinin ileri olcumu budur.
 // SAF: depolama yalniz load/persist icinde. Skora, siraya, paper motoruna geri donmez.
 // ════════════════════════════════════════════════════════════════════
 
@@ -52,6 +57,11 @@ export const AL_LIST_EVIDENCE = Object.freeze({
   top3P5: -7.7,            // en kotu %5 islem
   poolAvgNet: 0.67,        // ayni gunlerin tum AL adaylari
   poolByYear: Object.freeze({ 2022: 3.83, 2025: 0.42, 2026: -0.21 }),
+  // v31.65: rejim kapisinin DUSUS dedigi gunlerin AL adaylari (kural bunlari almaz, izle-only).
+  // Ayni satirlar, 12.12.2026: islem basina net, 2022-09 → 2026-11 ve 2025–26. YUKSELIS +1,20 / +0,31,
+  // YATAY +0,56 / +0,23 — sira suruyor, fark dar. Cokus doneminde (29.08–10.11) DUSUS en az kaybetti (−1,31).
+  bearAvgNet: 0.21,
+  bearRecentAvgNet: -0.03,
 });
 
 const isNum = Number.isFinite;
@@ -111,7 +121,7 @@ export function recordAlList(days, detail, now = Date.now()) {
   });
   const all = shown.map(slim);
   const rec = {
-    basisDay, ts: now, tries: 0, settled: false,
+    basisDay, ts: now, tries: 0, settled: false, watchTracked: true,
     regime: shown.find((p) => typeof p._regime === 'string')?._regime || null,
     picks: all.slice(0, AL_RULE.topN).map((p) => ({ ...p, result: null })),
     next: all.slice(AL_RULE.topN).map((p) => ({ symbol: p.symbol, watchOnly: p.watchOnly })),
@@ -119,13 +129,19 @@ export function recordAlList(days, detail, now = Date.now()) {
   return [rec, ...list].sort((a, b) => (a.basisDay < b.basisDay ? 1 : -1)).slice(0, MAX_DAYS);
 }
 
+const pending = (p) => !p.result || p.result.status === 'open';
+
+/** v31.65 oncesi gunler izle-only hisseler hic izlenmeden `settled` yazildi — onlar bir kez daha acilir. */
+const legacyWatch = (d) => d.settled && !d.watchTracked && d.picks.some((p) => p.watchOnly && !p.result);
+const isOpenDay = (d) => !d.settled || legacyWatch(d);
+
 /** Yerlesmemis gunlerin sembolleri (bar cekmek icin). Acik islemler de her geciste yenilenir.
- *  Izle-only hisseler kural geregi alinmaz — izlenmez. */
+ *  Izle-only hisseler alinmaz ama "alinsaydi" sonucu icin ayni sekilde izlenir (v31.65). */
 export function alListToSettle(days) {
   const out = new Set();
   for (const d of Array.isArray(days) ? days : []) {
-    if (d.settled) continue;
-    for (const p of d.picks) if (!p.watchOnly && (!p.result || p.result.status === 'open')) out.add(p.symbol);
+    if (!isOpenDay(d)) continue;
+    for (const p of d.picks) if (pending(p)) out.add(p.symbol);
   }
   return [...out];
 }
@@ -189,10 +205,11 @@ export function settleAlList(days, barsBySymbol, dayKeyFn, { today = '', session
     return k && (!today || k < today || (k === today && sessionOver));
   });
   const next = (Array.isArray(days) ? days : []).map((d) => {
-    if (d.settled) return d;
+    if (!isOpenDay(d)) return d;
+    const legacy = legacyWatch(d);
     let touched = false, sawBars = false;
     const picks = d.picks.map((p) => {
-      if (p.watchOnly || (p.result && p.result.status !== 'open')) return p;
+      if (!pending(p)) return p;
       const raw = barsBySymbol?.[p.symbol];
       if (!Array.isArray(raw) || !raw.length) return p;
       sawBars = true;
@@ -204,14 +221,16 @@ export function settleAlList(days, barsBySymbol, dayKeyFn, { today = '', session
     });
     // Deneme yalniz bar GELDIGI ve giris seansi BITMIS oldugu halde giris bulunamadiysa sayilir
     // (ag hatasi da, seansi suren giris gunu de sayilmaz — yoksa gun icinde deneme biterdi).
-    const waiting = picks.some((p) => !p.watchOnly && !p.result);
+    const waiting = picks.some((p) => !p.result);
     const due = nextWeekdayKey(d.basisDay);
     const entryDue = !today || today > due || (today === due && sessionOver);
-    const tries = (d.tries || 0) + (sawBars && waiting && !touched && entryDue ? 1 : 0);
-    const done = picks.every((p) => p.watchOnly || (p.result && p.result.status !== 'open')) || tries >= MAX_TRIES;
-    if (!touched && tries === (d.tries || 0) && done === !!d.settled) return d;
+    // Eski gun yeniden acildiysa deneme sayaci sifirdan baslar (onceki sayac yalniz alinanlarindi).
+    const baseTries = legacy ? 0 : (d.tries || 0);
+    const tries = baseTries + (sawBars && waiting && !touched && entryDue ? 1 : 0);
+    const done = picks.every((p) => !pending(p)) || tries >= MAX_TRIES;
+    if (!legacy && !touched && tries === baseTries && done === !!d.settled && d.watchTracked) return d;
     changed = true;
-    return { ...d, picks, tries, settled: done };
+    return { ...d, picks, tries, settled: done, watchTracked: true };
   });
   return { days: changed ? next : days, changed };
 }
@@ -220,38 +239,54 @@ export function settleAlList(days, barsBySymbol, dayKeyFn, { today = '', session
 export const alTaken = (p) => !!p?.result && !p.watchOnly && (p.result.status === 'closed' || p.result.status === 'open');
 
 /** Ozet: ilk 3'ten alinanlar. Kapanan islemler kesin, acik olanlar anlik degerle ayri. */
-/** v31.64: kapanan (alinmis) islemler — ayni gunlerdeki XU100 ile karsilastirmak icin (indexRelative.compareToIndex). */
-export function alListIndexTrades(days) {
+/** v31.64: kapanan islemler — ayni gunlerdeki XU100 ile karsilastirmak icin (indexRelative.compareToIndex).
+ *  v31.65: `{ watch: true }` izle-only hisselerin "alinsaydi" islemlerini verir (ayri karsilastirma). */
+export function alListIndexTrades(days, { watch = false } = {}) {
   const out = [];
   for (const d of Array.isArray(days) ? days : []) {
     for (const p of d.picks || []) {
       const r = p.result;
-      if (p.watchOnly || !r || r.status !== 'closed' || !Number.isFinite(r.netPct)) continue;
+      if (!!p.watchOnly !== watch || !r || r.status !== 'closed' || !Number.isFinite(r.netPct)) continue;
       out.push({ net: r.netPct, startDay: r.entryDay, sessions: r.sessions });
     }
   }
   return out;
 }
 
-export function summarizeAlList(days) {
-  const s = { closed: 0, wins: 0, sumNet: 0, open: 0, sumOpen: 0, skipped: 0, watch: 0, days: 0 };
-  for (const d of Array.isArray(days) ? days : []) {
-    let any = false;
-    const entered = (d.picks || []).some((p) => !p.watchOnly && p.result);
-    for (const p of d.picks || []) {
-      if (p.watchOnly) { if (entered) s.watch++; continue; }
-      if (!p.result) continue;
-      if (p.result.status === 'skipped') { s.skipped++; continue; }
-      any = true;
-      if (p.result.status === 'closed') { s.closed++; s.sumNet += p.result.netPct; if (p.result.netPct > 0) s.wins++; }
-      else if (p.result.status === 'open') { s.open++; s.sumOpen += p.result.netPct; }
-    }
-    if (any) s.days++;
+function tally(picks) {
+  const s = { closed: 0, wins: 0, sumNet: 0, open: 0, sumOpen: 0, skipped: 0 };
+  for (const p of picks) {
+    const r = p.result;
+    if (!r) continue;
+    if (r.status === 'skipped') s.skipped++;
+    else if (r.status === 'closed') { s.closed++; s.sumNet += r.netPct; if (r.netPct > 0) s.wins++; }
+    else if (r.status === 'open') { s.open++; s.sumOpen += r.netPct; }
   }
-  if (!s.closed && !s.open && !s.skipped && !s.watch) return null;
   return {
     closed: s.closed, wins: s.wins, avgNet: s.closed ? s.sumNet / s.closed : null,
-    open: s.open, avgOpen: s.open ? s.sumOpen / s.open : null,
-    skipped: s.skipped, watch: s.watch, days: s.days,
+    open: s.open, avgOpen: s.open ? s.sumOpen / s.open : null, skipped: s.skipped,
   };
+}
+
+/**
+ * Ozet: ilk 3'ten ALINANLAR (kapanan kesin, acik anlik). `watch` = izle-only hisselerin sayisi,
+ * `watchIf` = onlarin "alinsaydi" sonucu (v31.65) — ana sonuca karismaz.
+ */
+export function summarizeAlList(days) {
+  const taken = [], watched = [];
+  let dayCount = 0;
+  for (const d of Array.isArray(days) ? days : []) {
+    let any = false;
+    for (const p of d.picks || []) {
+      if (p.watchOnly) { watched.push(p); continue; }
+      taken.push(p);
+      if (p.result && p.result.status !== 'skipped') any = true;
+    }
+    if (any) dayCount++;
+  }
+  const main = tally(taken);
+  const w = tally(watched);
+  const watchIf = (w.closed || w.open || w.skipped) ? w : null;
+  if (!main.closed && !main.open && !main.skipped && !watchIf) return null;
+  return { ...main, watch: watched.length, days: dayCount, watchIf };
 }

@@ -134,7 +134,7 @@ describe('settleAlList / summarizeAlList', () => {
     let days = rec();
     const b1 = { AAA: [bar('2026-11-23', 100, 103, 99, 102)], BBB: [bar('2026-11-23', 94, 95, 93, 94)], CCC: [bar('2026-11-23', 100, 101, 99, 100)] };
     days = settleAlList(days, b1, dayKey).days;
-    expect(alListToSettle(days)).toEqual(['AAA']);                    // BBB atlandi, CCC kapandi degil — sonuc var
+    expect(alListToSettle(days)).toEqual(['AAA', 'CCC']);             // BBB atlandi; izle-only CCC de "alinsaydi" icin izlenir
     const b2 = { AAA: [...b1.AAA, bar('2026-11-24', 101, 101, 94, 95)] };
     const r = settleAlList(days, b2, dayKey);
     expect(r.days[0].picks[0].result.status).toBe('closed');
@@ -145,6 +145,46 @@ describe('settleAlList / summarizeAlList', () => {
     expect(alTaken(r.days[0].picks[0])).toBe(true);
     expect(alTaken(r.days[0].picks[2])).toBe(false);                // izle-only alinmaz
     expect(alListIndexTrades(r.days)).toEqual([{ net: r.days[0].picks[0].result.netPct, startDay: '2026-11-23', sessions: 2 }]);
+    expect(r.days[0].settled).toBe(false);                          // izle-only CCC hala acik
+  });
+
+  it('izle-only hisse ayni kuralla "alinsaydi" yazilir, ana sonuca karismaz (v31.65)', () => {
+    let days = recordAlList([], detailOf([
+      pick('AAA', 90, { _watchOnly: true, _regime: 'BEAR' }), pick('BBB', 80, { _watchOnly: true }), pick('CCC', 70, { _watchOnly: true }),
+    ]), EVENING);
+    const bars = {
+      AAA: [bar('2026-11-23', 100, 106, 99, 105), bar('2026-11-24', 105, 106, 101, 102)],   // zirve +6 → stop kazancin yarisi
+      BBB: [bar('2026-11-23', 100, 101, 94, 95)],                                            // stop
+      CCC: [bar('2026-11-23', 94, 95, 93, 94)],                                              // acilis stop'un altinda
+    };
+    days = settleAlList(days, bars, dayKey).days;
+    const [a, b, c] = days[0].picks;
+    expect(a.result.status).toBe('closed');
+    expect(a.result.exitPrice).toBeCloseTo(103, 5);
+    expect(b.result).toMatchObject({ status: 'closed', exitReason: 'stop', exitPrice: 95 });
+    expect(c.result.status).toBe('skipped');
+    expect(days[0].settled).toBe(true);
+    expect(alTaken(a)).toBe(false);
+    const s = summarizeAlList(days);
+    expect(s).toMatchObject({ closed: 0, open: 0, skipped: 0, watch: 3 });
+    expect(s.watchIf).toMatchObject({ closed: 2, wins: 1, skipped: 1, open: 0 });
+    expect(s.watchIf.avgNet).toBeCloseTo((a.result.netPct + b.result.netPct) / 2, 6);
+    expect(alListIndexTrades(days)).toEqual([]);
+    expect(alListIndexTrades(days, { watch: true }).map((t) => t.net)).toEqual([a.result.netPct, b.result.netPct]);
+  });
+
+  it('v31.65 oncesi kapanmis gunun izle-only hisseleri bir kez daha acilir', () => {
+    const legacy = [{
+      basisDay: '2026-11-20', ts: EVENING, tries: 0, settled: true, regime: 'BEAR',
+      picks: [{ symbol: 'AAA', rank: 1, ref: 100, stop: 95, watchOnly: true, result: null }], next: [],
+    }];
+    expect(alListToSettle(legacy)).toEqual(['AAA']);
+    const r = settleAlList(legacy, { AAA: [bar('2026-11-23', 100, 101, 94, 95)] }, dayKey);
+    expect(r.changed).toBe(true);
+    expect(r.days[0]).toMatchObject({ settled: true, watchTracked: true });
+    expect(r.days[0].picks[0].result.status).toBe('closed');
+    expect(alListToSettle(r.days)).toEqual([]);
+    expect(settleAlList(r.days, { AAA: [bar('2026-11-23', 100, 101, 94, 95)] }, dayKey).changed).toBe(false);
   });
 
   it('bar geldigi halde giris seansi yoksa deneme sayilir, sinirda vazgecilir', () => {
@@ -156,7 +196,7 @@ describe('settleAlList / summarizeAlList', () => {
     expect(settleAlList(rec(), {}, dayKey).changed).toBe(false);      // ag hatasi deneme sayilmaz
   });
 
-  it('kayit yoksa ozet yok', () => {
+  it('sonuc yoksa ozet yok', () => {
     expect(summarizeAlList([])).toBeNull();
     expect(summarizeAlList(rec())).toBeNull();
   });

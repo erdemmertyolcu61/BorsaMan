@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  mergeLiveQuote, resolveLiveSession, latestSessionDayKey, parseSessionDate, dateFromDayKey,
+  mergeLiveQuote, resolveLiveSession, latestSessionDayKey, parseSessionDate, dateFromDayKey, dataDayBehind,
 } from '../liveSession.js';
 import { istanbulDayKey } from '../signalPerfHistory.js';
 
@@ -147,5 +147,20 @@ describe('date helpers', () => {
   it('dateFromDayKey maps to the same Istanbul day', () => {
     expect(istanbulDayKey(dateFromDayKey('2026-09-14'))).toBe('2026-09-14');
     expect(dateFromDayKey('14.09.2026')).toBeNull();
+  });
+});
+
+describe('dataDayBehind (v31.65)', () => {
+  // 10.12.2026 08:56 TRT, acilis oncesi: son seans 09.12
+  const PRE_OPEN = Date.parse('2026-12-10T05:56:00Z');
+  it('verinin cogunlugu son seansin gerisindeyse isaretler (olculen 10.12 sabahi)', () => {
+    expect(dataDayBehind('2026-12-08', PRE_OPEN)).toEqual({ behind: true, expected: '2026-12-09' });
+    expect(dataDayBehind('2026-12-09', PRE_OPEN).behind).toBe(false);
+  });
+  it('seans icinde bugun, hafta sonu cuma beklenir; gun yoksa uyarmaz', () => {
+    expect(dataDayBehind('2026-12-10', Date.parse('2026-12-10T08:00:00Z')).behind).toBe(false);
+    expect(dataDayBehind('2026-12-09', Date.parse('2026-12-10T08:00:00Z')).behind).toBe(true);
+    expect(dataDayBehind('2026-12-11', Date.parse('2026-12-12T12:00:00Z')).behind).toBe(false);
+    expect(dataDayBehind(null, PRE_OPEN).behind).toBe(false);
   });
 });
